@@ -579,6 +579,57 @@ def fix_naraemtec_item_types():
     }
 
 
+@router.post("/bom-bulk")
+def bom_bulk_register(payload: dict, db: Session = Depends(get_db)):
+    """
+    BOM 일괄 등록 (MAINTENANCE_KEY 인증)
+    body: {"key": "...", "entries": [{"product_part_no": ..., "component_part_no": ...,
+            "qty_per": ..., "unit": ..., "net_weight_g": ..., "note": ...}, ...]}
+    """
+    if not _MAINTENANCE_KEY or payload.get("key") != _MAINTENANCE_KEY:
+        raise HTTPException(status_code=403, detail="유지보수 키가 올바르지 않습니다")
+
+    from app.models.master import BomLine
+    entries = payload.get("entries", [])
+    registered, skipped, errors = [], [], []
+
+    for e in entries:
+        prod = e.get("product_part_no", "").strip()
+        comp = e.get("component_part_no", "").strip()
+        if not prod or not comp:
+            errors.append({"prod": prod, "comp": comp, "err": "품번 누락"})
+            continue
+        # 중복 체크
+        exists = db.query(BomLine).filter(
+            BomLine.product_part_no == prod,
+            BomLine.component_part_no == comp
+        ).first()
+        if exists:
+            skipped.append({"product": prod, "component": comp})
+            continue
+        try:
+            line = BomLine(
+                product_part_no=prod,
+                component_part_no=comp,
+                qty_per=float(e.get("qty_per", 1)),
+                unit=e.get("unit", "ea"),
+                net_weight_g=float(e["net_weight_g"]) if e.get("net_weight_g") else None,
+                note=e.get("note"),
+            )
+            db.add(line)
+            db.flush()
+            registered.append({"product": prod, "component": comp, "qty": line.qty_per})
+        except Exception as ex:
+            db.rollback()
+            errors.append({"prod": prod, "comp": comp, "err": str(ex)[:80]})
+            continue
+
+    db.commit()
+    return {"ok": True, "registered": len(registered), "skipped": len(skipped),
+            "errors": len(errors), "detail": registered, "skip_detail": skipped,
+            "err_detail": errors}
+
+
 @router.get("/bom-missing/midas")
 def bom_missing_midas(db: Session = Depends(get_db)):
     """마이더스 9-10월 매입 품목 중 BOM 미등록 목록"""
