@@ -1262,7 +1262,7 @@ export default function Sales() {
                 {groupList.map(g => {
                   const key = `${g.partner_id}||${g.ship_date}`
                   const collapsed = collapsedGroups.has(key)
-                  const total = g.rows.filter(r => r.status === '확정').reduce((s, r) => s + r.qty * Number(r.unit_price), 0)
+                  const total = g.rows.reduce((s, r) => s + (r.qty || 0) * Number(r.unit_price || 0), 0)
                   return (
                     <>
                       {/* 그룹 헤더 */}
