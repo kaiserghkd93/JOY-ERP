@@ -583,16 +583,17 @@ def fix_naraemtec_item_types():
 def bom_missing_midas(db: Session = Depends(get_db)):
     """마이더스 9-10월 매입 품목 중 BOM 미등록 목록"""
     rows = db.execute(text("""
-        SELECT DISTINCT r.part_no,
+        SELECT r.part_no,
                i.name,
-               SUM(r.qty) OVER (PARTITION BY r.part_no) AS total_qty,
-               r.receipt_date::text AS last_receipt
+               SUM(r.qty) AS total_qty,
+               MAX(r.receipt_date)::text AS last_receipt
         FROM receipt r
         LEFT JOIN item i ON i.part_no = r.part_no
         JOIN partner p ON p.partner_id = r.partner_id
         WHERE p.name ILIKE '%마이더스%'
           AND r.receipt_date BETWEEN '2026-09-01' AND '2026-10-31'
           AND r.part_no NOT IN (SELECT DISTINCT component_part_no FROM bom_line)
+        GROUP BY r.part_no, i.name
         ORDER BY total_qty DESC
     """)).fetchall()
     return [{"part_no": r[0], "name": r[1], "total_qty": float(r[2] or 0), "last_receipt": r[3]} for r in rows]
