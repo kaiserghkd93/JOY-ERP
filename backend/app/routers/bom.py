@@ -174,10 +174,11 @@ def mrp_plan(year: int, month: int, db: Session = Depends(get_db)):
         result.sort(key=lambda x: -x["required_qty"])
         return result
 
-    # ── [1] 외주처 발주 품목 BOM 전개 ──
+    # ── [1] 외주처 발주 품목 BOM 전개 (po_type='outsource'만) ──
     po_orders = db.query(PurchaseOrder).filter(
         PurchaseOrder.order_date >= first,
         PurchaseOrder.order_date <= last,
+        PurchaseOrder.po_type == 'outsource',
     ).all()
     po_product_qty: dict[str, float] = {}
     for o in po_orders:
