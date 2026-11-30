@@ -72,18 +72,16 @@ def get_bom(product_part_no: str, db: Session = Depends(get_db)):
 @router.post("/{product_part_no}", response_model=BomLineOut)
 def add_bom_line(product_part_no: str, body: BomLineIn, db: Session = Depends(get_db),
                  _: User = Depends(get_current_user)):
-    import traceback, logging
-    try:
-        line = BomLine(product_part_no=product_part_no, **body.model_dump())
-        db.add(line)
-        db.commit()
-        db.refresh(line)
-        return _line_out(line, db)
-    except Exception as e:
-        db.rollback()
-        err_detail = f"{type(e).__name__}: {e}\n{traceback.format_exc()}"
-        logging.error("BOM POST error: %s", err_detail)
-        raise HTTPException(status_code=500, detail=err_detail)
+    # 시퀀스 불일치 자동 수정
+    db.execute(text(
+        "SELECT setval('bom_line_id_seq', COALESCE((SELECT MAX(id) FROM bom_line), 0))"
+    ))
+    db.flush()
+    line = BomLine(product_part_no=product_part_no, **body.model_dump())
+    db.add(line)
+    db.commit()
+    db.refresh(line)
+    return _line_out(line, db)
 
 
 @router.put("/line/{line_id}", response_model=BomLineOut)
