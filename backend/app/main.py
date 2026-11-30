@@ -290,12 +290,15 @@ with engine.connect() as _conn:
         # 주단위 실적 — 사원 FK + 노무비
         "ALTER TABLE daily_actual ADD COLUMN IF NOT EXISTS worker_id VARCHAR(20)",
         "ALTER TABLE daily_actual ADD COLUMN IF NOT EXISTS labor_cost_won NUMERIC(15,2) DEFAULT 0",
+        # ── 이번 세션에서 추가된 컬럼 ──────────────────────────────────────
+        "ALTER TABLE inspection ADD COLUMN IF NOT EXISTS insp_items TEXT",
+        "ALTER TABLE oqc_inspection ADD COLUMN IF NOT EXISTS measurements TEXT",
     ]:
         try:
             _conn.execute(_text(_sql))
             _conn.commit()
         except Exception:
-            pass
+            _conn.rollback()  # 트랜잭션 error state 초기화 — 없으면 이후 모든 migration이 조용히 실패
 
 # DDL must run outside transactions for PostgreSQL enum operations
 with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as _ddl:

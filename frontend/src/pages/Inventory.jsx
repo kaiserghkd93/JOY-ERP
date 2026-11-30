@@ -223,15 +223,25 @@ export default function Inventory() {
 
   useEffect(() => { load() }, [load])
 
+  const TYPE_GROUPS = {
+    '원부자재': ['raw', 'sub'],
+    '외주생산입고품': ['outsourced', 'semi', 'finished'],
+  }
+  const matchesTypeFilter = (r) => {
+    if (!typeFilter) return true
+    const group = TYPE_GROUPS[typeFilter]
+    return group ? group.includes(r.item_type) : r.item_type === typeFilter
+  }
+
   const filtered = rows.filter(r => {
     const matchQ = r.part_no.toLowerCase().includes(q.toLowerCase()) || (r.name || '').toLowerCase().includes(q.toLowerCase())
-    const matchType = !typeFilter || r.item_type === typeFilter
+    const matchType = matchesTypeFilter(r)
     const matchSupplier = !supplierFilter || r.spec === supplierFilter
     return matchQ && matchType && matchSupplier
   })
 
   // 현재 typeFilter 적용 후 품목이 있는 고객사만 pill로 표시
-  const typeFiltered = rows.filter(r => !typeFilter || r.item_type === typeFilter)
+  const typeFiltered = rows.filter(r => matchesTypeFilter(r))
   const customerList = [...new Set(typeFiltered.map(r => r.spec).filter(Boolean))].sort()
 
   // 안전재고 미달 품목
@@ -276,7 +286,7 @@ export default function Inventory() {
           <span className="erp-label">품목구분</span>
           <div className="erp-value">
             <div className="qdate-bar">
-              {[['외주품','외주품'],['원자재','원자재'],['','전체']].map(([v,l]) => (
+              {[['원부자재','원부자재'],['외주생산입고품','외주생산입고품'],['','전체']].map(([v,l]) => (
                 <button key={v} className={`qdate-btn${typeFilter===v?' active':''}`} onClick={()=>setTypeFilter(v)}>{l}</button>
               ))}
             </div>
