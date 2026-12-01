@@ -90,6 +90,14 @@ def customer_parts(db: Session = Depends(get_db)):
     result: dict[str, list[str]] = {}
     for partner_id, part_no in rows:
         result.setdefault(partner_id, []).append(part_no)
+    # spec 필드로 고객사명이 매핑된 품목도 포함 (수주 없는 케어라인 등 대응)
+    cust_partners = db.query(Partner).filter(Partner.partner_type == '고객', Partner.active == True).all()
+    for p in cust_partners:
+        spec_rows = db.query(Item.part_no).filter(Item.spec == p.name, Item.active == True).all()
+        for (pno,) in spec_rows:
+            lst = result.setdefault(p.partner_id, [])
+            if pno not in lst:
+                lst.append(pno)
     return result
 
 
@@ -105,6 +113,11 @@ def list_items(active_only: bool = True, partner_id: str | None = None, db: Sess
         sh_parts = {r[0] for r in db.query(Shipment.part_no).join(SalesOrder, SalesOrder.so_no == Shipment.so_no).filter(SalesOrder.partner_id == partner_id).all()}
         po_parts = {r[0] for r in db.query(PurchaseOrder.part_no).filter(PurchaseOrder.partner_id == partner_id).all()}
         part_nos = so_parts | sh_parts | po_parts
+        # spec 필드 기반 품목도 포함
+        partner_obj = db.query(Partner).filter(Partner.partner_id == partner_id).first()
+        if partner_obj:
+            spec_parts = {r[0] for r in db.query(Item.part_no).filter(Item.spec == partner_obj.name, Item.active == True).all()}
+            part_nos = part_nos | spec_parts
         if part_nos:
             q = q.filter(Item.part_no.in_(part_nos))
         else:
