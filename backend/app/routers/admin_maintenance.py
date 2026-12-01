@@ -708,3 +708,59 @@ def bom_missing_midas(db: Session = Depends(get_db)):
         ORDER BY total_qty DESC
     """)).fetchall()
     return [{"part_no": r[0], "name": r[1], "total_qty": float(r[2] or 0), "last_receipt": r[3]} for r in rows]
+
+
+from pydantic import BaseModel as _BM
+
+
+class ReceiptPriceFix(_BM):
+    gr_no: str
+    unit_price: float
+
+
+@router.post("/fix-receipt-prices")
+def fix_receipt_prices(items: list[ReceiptPriceFix], confirm: str, db: Session = Depends(get_db)):
+    """
+    입고 단가 일괄 수정 (관리자 전용).
+    confirm="FIX_PRICE" 를 전달해야 실행됨.
+    receipt + stock_ledger(qty×단가 차이분 반영) 함께 수정.
+    """
+    if confirm != "FIX_PRICE":
+        raise HTTPException(400, "confirm='FIX_PRICE' 를 전달하세요")
+
+    results = []
+    for item in items:
+        row = db.execute(
+            text("SELECT unit_price, qty FROM receipt WHERE gr_no = :gr"),
+            {"gr": item.gr_no}
+        ).first()
+        if not row:
+            results.append({"gr_no": item.gr_no, "ok": False, "err": "GR 없음"})
+            continue
+        old_price, qty = float(row[0] or 0), int(row[1] or 0)
+        price_diff = (item.unit_price - old_price) * qty
+
+        db.execute(
+            text("UPDATE receipt SET unit_price = :p WHERE gr_no = :gr"),
+            {"p": item.unit_price, "gr": item.gr_no}
+        )
+        # stock_ledger 금액(amount) 보정 — amount 컬럼이 있으면 갱신
+        try:
+            db.execute(
+                text("UPDATE stock_ledger SET amount = qty * :p WHERE ref_no = :gr"),
+                {"p": item.unit_price, "gr": item.gr_no}
+            )
+        except Exception:
+            pass
+
+        results.append({
+            "gr_no": item.gr_no,
+            "ok": True,
+            "old_price": old_price,
+            "new_price": item.unit_price,
+            "qty": qty,
+            "amount_diff": price_diff,
+        })
+
+    db.commit()
+    return {"ok": True, "results": results}

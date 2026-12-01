@@ -1155,6 +1155,7 @@ export default function Receipt() {
     return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`
   })
   const [stmtPartner, setStmtPartner] = useState('')
+  const [stmtChecked, setStmtChecked] = useState(new Set())
   const [showModal, setShowModal] = useState(false)
   const [showDirectModal, setShowDirectModal] = useState(false)
   const [showOutsourceModal, setShowOutsourceModal] = useState(false)
@@ -1390,11 +1391,29 @@ export default function Receipt() {
         const partnerOptions = allPartners.filter(p => p.partner_type === '외주처').map(p => p.partner_id)
         const partnerName = allPartners.find(p => p.partner_id === stmtPartner)?.name || stmtPartner
 
+        const allChecked = filtered.length > 0 && filtered.every(r => stmtChecked.has(r.gr_no))
+        const toggleAll = () => {
+          if (allChecked) setStmtChecked(new Set())
+          else setStmtChecked(new Set(filtered.map(r => r.gr_no)))
+        }
+        const toggleOne = (gr_no) => {
+          const next = new Set(stmtChecked)
+          if (next.has(gr_no)) next.delete(gr_no)
+          else next.add(gr_no)
+          setStmtChecked(next)
+        }
+
+        const printRows = stmtChecked.size > 0
+          ? filtered.filter(r => stmtChecked.has(r.gr_no))
+          : filtered
+
         const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0)
         const totalAmt = filtered.reduce((s, r) => s + (r.qty || 0) * (r.unit_price || 0), 0)
+        const printQty = printRows.reduce((s, r) => s + (r.qty || 0), 0)
+        const printAmt = printRows.reduce((s, r) => s + (r.qty || 0) * (r.unit_price || 0), 0)
 
         const printStatement = () => {
-          const rows = filtered.map((r, i) => `
+          const rows = printRows.map((r, i) => `
             <tr>
               <td style="text-align:center">${i+1}</td>
               <td>${r.receipt_date}</td>
@@ -1436,7 +1455,7 @@ export default function Receipt() {
               <tr>
                 <td class="lbl">합계금액</td>
                 <td colspan="3" style="font-weight:700; color:#1e3a5f; font-size:14px;">
-                  ₩${totalAmt.toLocaleString()}
+                  ₩${printAmt.toLocaleString()}
                 </td>
               </tr>
             </table>
@@ -1451,9 +1470,9 @@ export default function Receipt() {
               <tbody>${rows}
                 <tr class="total-row">
                   <td colspan="4" style="text-align:right; padding-right:8px">합 계</td>
-                  <td style="text-align:right">${totalQty.toLocaleString()}</td>
+                  <td style="text-align:right">${printQty.toLocaleString()}</td>
                   <td></td><td></td>
-                  <td style="text-align:right">₩${totalAmt.toLocaleString()}</td>
+                  <td style="text-align:right">₩${printAmt.toLocaleString()}</td>
                   <td></td>
                 </tr>
               </tbody>
@@ -1479,12 +1498,14 @@ export default function Receipt() {
             <div style={{ display:'flex', gap:12, alignItems:'center', marginBottom:16, flexWrap:'wrap' }}>
               <div>
                 <label style={{ fontSize:12, fontWeight:600, marginRight:6 }}>조회 월</label>
-                <input type="month" value={stmtYM} onChange={e=>setStmtYM(e.target.value)}
+                <input type="month" value={stmtYM}
+                  onChange={e=>{ setStmtYM(e.target.value); setStmtChecked(new Set()) }}
                   style={{ padding:'5px 8px', border:'1px solid #cbd5e1', borderRadius:6, fontSize:13 }} />
               </div>
               <div>
                 <label style={{ fontSize:12, fontWeight:600, marginRight:6 }}>업체명</label>
-                <select value={stmtPartner} onChange={e=>setStmtPartner(e.target.value)}
+                <select value={stmtPartner}
+                  onChange={e=>{ setStmtPartner(e.target.value); setStmtChecked(new Set()) }}
                   style={{ padding:'5px 10px', border:'1px solid #cbd5e1', borderRadius:6, fontSize:13, minWidth:160 }}>
                   <option value="">전체</option>
                   {partnerOptions.map(pid => (
@@ -1495,9 +1516,9 @@ export default function Receipt() {
                 </select>
               </div>
               <button className="btn btn-primary" style={{ marginLeft:'auto' }}
-                disabled={!stmtPartner}
+                disabled={!stmtPartner || printRows.length === 0}
                 onClick={printStatement}>
-                🖨 명세표 출력
+                🖨 {stmtChecked.size > 0 ? `선택 ${stmtChecked.size}건 출력` : '명세표 출력'}
               </button>
             </div>
 
@@ -1511,6 +1532,12 @@ export default function Receipt() {
                 <div style={{ fontSize:11, color:'#15803d', fontWeight:600 }}>합계 금액</div>
                 <div style={{ fontSize:20, fontWeight:700, color:'#14532d' }}>₩{totalAmt.toLocaleString()}</div>
               </div>
+              {stmtChecked.size > 0 && (
+                <div style={{ background:'#fefce8', border:'1px solid #fde68a', borderRadius:8, padding:'10px 20px' }}>
+                  <div style={{ fontSize:11, color:'#92400e', fontWeight:600 }}>선택 금액</div>
+                  <div style={{ fontSize:20, fontWeight:700, color:'#78350f' }}>₩{printAmt.toLocaleString()}</div>
+                </div>
+              )}
             </div>
 
             {/* 미리보기 테이블 */}
@@ -1524,6 +1551,13 @@ export default function Receipt() {
               <table>
                 <thead>
                   <tr>
+                    <th style={{width:32, textAlign:'center', padding:'4px 2px'}}>
+                      <input type="checkbox"
+                        checked={allChecked}
+                        onChange={toggleAll}
+                        disabled={filtered.length === 0}
+                        style={{ cursor:'pointer', width:14, height:14 }} />
+                    </th>
                     <th>No.</th><th>납품일</th><th>협력사</th>
                     <th>품목</th><th>품번</th>
                     <th style={{textAlign:'right'}}>수량</th><th>단위</th>
@@ -1533,28 +1567,39 @@ export default function Receipt() {
                 </thead>
                 <tbody>
                   {filtered.length === 0 && (
-                    <tr><td colSpan={9} className="empty">
+                    <tr><td colSpan={10} className="empty">
                       {stmtPartner ? '해당 월/업체 입고 확정 데이터 없음' : '업체를 선택하세요'}
                     </td></tr>
                   )}
-                  {filtered.map((r, i) => (
-                    <tr key={r.gr_no}>
-                      <td style={{ textAlign:'center', color:'#94a3b8', fontSize:11 }}>{i+1}</td>
-                      <td>{r.receipt_date}</td>
-                      <td>{allPartners.find(p=>p.partner_id===r.partner_id)?.name || r.partner_id}</td>
-                      <td>{itemMap[r.part_no] || ''}</td>
-                      <td style={{ fontSize:11, color:'#64748b' }}>{r.part_no}</td>
-                      <td style={{ textAlign:'right' }}>{(r.qty||0).toLocaleString()}</td>
-                      <td style={{ textAlign:'center', color:'#94a3b8' }}>EA</td>
-                      <td style={{ textAlign:'right' }}>₩{(r.unit_price||0).toLocaleString()}</td>
-                      <td style={{ textAlign:'right', fontWeight:600 }}>
-                        ₩{((r.qty||0)*(r.unit_price||0)).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
+                  {filtered.map((r, i) => {
+                    const checked = stmtChecked.has(r.gr_no)
+                    return (
+                      <tr key={r.gr_no}
+                        style={checked ? { background:'#eff6ff', cursor:'pointer' } : { cursor:'pointer' }}
+                        onClick={() => toggleOne(r.gr_no)}>
+                        <td style={{ textAlign:'center', padding:'4px 2px' }}
+                          onClick={e => e.stopPropagation()}>
+                          <input type="checkbox" checked={checked}
+                            onChange={() => toggleOne(r.gr_no)}
+                            style={{ cursor:'pointer', width:14, height:14 }} />
+                        </td>
+                        <td style={{ textAlign:'center', color:'#94a3b8', fontSize:11 }}>{i+1}</td>
+                        <td>{r.receipt_date}</td>
+                        <td>{allPartners.find(p=>p.partner_id===r.partner_id)?.name || r.partner_id}</td>
+                        <td>{itemMap[r.part_no] || ''}</td>
+                        <td style={{ fontSize:11, color:'#64748b' }}>{r.part_no}</td>
+                        <td style={{ textAlign:'right' }}>{(r.qty||0).toLocaleString()}</td>
+                        <td style={{ textAlign:'center', color:'#94a3b8' }}>EA</td>
+                        <td style={{ textAlign:'right' }}>₩{(r.unit_price||0).toLocaleString()}</td>
+                        <td style={{ textAlign:'right', fontWeight:600 }}>
+                          ₩{((r.qty||0)*(r.unit_price||0)).toLocaleString()}
+                        </td>
+                      </tr>
+                    )
+                  })}
                   {filtered.length > 0 && (
                     <tr style={{ fontWeight:700, background:'var(--bg-soft,#f8fafc)' }}>
-                      <td colSpan={5} style={{ textAlign:'right', paddingRight:12 }}>합 계</td>
+                      <td colSpan={6} style={{ textAlign:'right', paddingRight:12 }}>합 계</td>
                       <td style={{ textAlign:'right' }}>{totalQty.toLocaleString()}</td>
                       <td />
                       <td />
