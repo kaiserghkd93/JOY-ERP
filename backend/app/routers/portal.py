@@ -309,9 +309,16 @@ def deliver(body: DeliveryReq, user: User = Depends(get_current_user), db: Sessi
             # 발주 없는 직접 추가 품목
             if not line.item_name:
                 raise HTTPException(400, "발주 없는 품목은 품목명을 입력해주세요")
-            actual_part_no = line.part_no or "MANUAL"
+            actual_part_no = line.part_no or line.item_name
             unit_price = line.unit_price or 0
             po = None
+            if not db.get(Item, actual_part_no):
+                db.add(Item(
+                    part_no=actual_part_no, name=line.item_name,
+                    item_type="outsourced", unit=line.item_unit or "EA",
+                    std_buy_price=unit_price,
+                ))
+                db.flush()
 
         gr_no = next_doc_no(db, "GR", "receipt", "gr_no")
         lot_no = gr_no.replace("GR-", "LOT-")  # LOT-YYYYMMDD-NNN 자동채번
@@ -910,7 +917,7 @@ def admin_deliver(body: AdminDeliveryReq, user: User = Depends(require_admin), d
             if not db.get(Item, actual_part_no):
                 db.add(Item(
                     part_no=actual_part_no, name=line.item_name,
-                    item_type="service", unit=line.item_unit or "EA",
+                    item_type="outsourced", unit=line.item_unit or "EA",
                     std_buy_price=unit_price,
                 ))
                 db.flush()
