@@ -580,11 +580,12 @@ def monthly_closing(
         })
 
     # ── 외주입고 (발주 없는 직접입고 — partner_id 있는 것만) ──
+    from sqlalchemy import or_
     outsource_receipts = db.query(Receipt).filter(
         Receipt.receipt_date >= first_day,
         Receipt.receipt_date <= last_day,
         Receipt.status == ReceiptStatus.confirmed,
-        Receipt.po_no == Receipt.gr_no,  # 직접입고 식별
+        or_(Receipt.po_no.is_(None), Receipt.po_no == Receipt.gr_no),  # 직접입고 식별
         Receipt.partner_id.isnot(None),  # 자체생산 제외
     ).all()
 
