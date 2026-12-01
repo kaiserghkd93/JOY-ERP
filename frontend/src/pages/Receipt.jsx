@@ -1387,7 +1387,7 @@ export default function Receipt() {
           return ry === sy && rm === sm && r.status === 'confirmed'
         }).sort((a, b) => a.receipt_date.localeCompare(b.receipt_date))
 
-        const partnerOptions = [...new Set(receipts.filter(r => r.partner_id).map(r => r.partner_id))]
+        const partnerOptions = allPartners.filter(p => p.partner_type === '외주처').map(p => p.partner_id)
         const partnerName = allPartners.find(p => p.partner_id === stmtPartner)?.name || stmtPartner
 
         const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0)
