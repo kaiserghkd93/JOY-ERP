@@ -914,19 +914,17 @@ def delivery_report(
         on_time_sup.setdefault(po.partner_id, []).append(bool(ld and (po.due_date is None or ld <= po.due_date)))
 
     insp_map = {r.partner_id: (int(r.total or 0), int(r.fail or 0)) for r in db.query(
-        PurchaseOrder.partner_id,
+        Receipt.partner_id,
         func.sum(Inspection.pass_qty + Inspection.fail_qty).label("total"),
         func.sum(Inspection.fail_qty).label("fail"),
     ).join(Receipt, Receipt.gr_no == Inspection.gr_no
-    ).join(PurchaseOrder, PurchaseOrder.po_no == Receipt.po_no
-    ).filter(PurchaseOrder.partner_id.in_(pids)).group_by(PurchaseOrder.partner_id).all()}
+    ).filter(Receipt.partner_id.in_(pids)).group_by(Receipt.partner_id).all()}
 
     buy_map = {r.partner_id: float(r.amt or 0) for r in db.query(
-        PurchaseOrder.partner_id,
+        Receipt.partner_id,
         func.sum(Receipt.qty * Receipt.unit_price).label("amt"),
-    ).join(Receipt, Receipt.po_no == PurchaseOrder.po_no
-    ).filter(PurchaseOrder.partner_id.in_(pids), Receipt.status == ReceiptStatus.confirmed
-    ).group_by(PurchaseOrder.partner_id).all()}
+    ).filter(Receipt.partner_id.in_(pids), Receipt.status == ReceiptStatus.confirmed
+    ).group_by(Receipt.partner_id).all()}
 
     suppliers = []
     for pid in pids:
