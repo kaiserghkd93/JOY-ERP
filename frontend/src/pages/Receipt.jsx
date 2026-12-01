@@ -1445,12 +1445,12 @@ export default function Receipt() {
               return `<tr>
                 <td style="text-align:center">${idx+1}</td>
                 <td style="text-align:left;padding-left:8px">${display}</td>
-                <td style="text-align:center;font-size:11px">${r.po_no || ''}</td>
+                <td style="text-align:center;font-size:11px">${r.po_no || (r.gr_no ? 'GR-' + r.gr_no.replace(/^GR-\d{8}-/, '') : '')}</td>
                 <td style="text-align:right">${(r.qty||0).toLocaleString()}</td>
                 <td style="text-align:center">EA</td>
                 <td style="text-align:right">${(r.unit_price||0).toLocaleString()}</td>
                 <td style="text-align:right;font-weight:600">${amt.toLocaleString()}</td>
-                <td style="text-align:center;font-size:10px;color:#555">${r.po_no ? '' : (r.gr_no || '')}</td>
+                <td></td>
               </tr>`
             }).join('')
 
