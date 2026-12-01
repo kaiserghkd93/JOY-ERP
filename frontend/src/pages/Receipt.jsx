@@ -1413,81 +1413,93 @@ export default function Receipt() {
         const printAmt = printRows.reduce((s, r) => s + (r.qty || 0) * (r.unit_price || 0), 0)
 
         const printStatement = () => {
-          const rows = printRows.map((r, i) => `
-            <tr>
-              <td style="text-align:center">${i+1}</td>
-              <td>${r.receipt_date}</td>
-              <td>${itemMap[r.part_no] || r.part_no}</td>
-              <td style="text-align:center">${r.part_no}</td>
-              <td style="text-align:right">${(r.qty||0).toLocaleString()}</td>
-              <td style="text-align:center">EA</td>
-              <td style="text-align:right">₩${(r.unit_price||0).toLocaleString()}</td>
-              <td style="text-align:right">₩${((r.qty||0)*(r.unit_price||0)).toLocaleString()}</td>
-              <td></td>
-            </tr>`).join('')
+          const today = new Date().toLocaleDateString('ko-KR')
+          const totalCnt = printRows.length
+
+          const pages = printRows.map((r, i) => {
+            const iname = itemMap[r.part_no] || r.part_no || '—'
+            const amt = (r.qty||0) * (r.unit_price||0)
+            const lotNo = r.gr_no ? r.gr_no.replace('GR-', 'LOT-') : ''
+            const isLast = i === totalCnt - 1
+            return `
+              <div class="page"${isLast ? '' : ' style="page-break-after:always"'}>
+                <div class="page-header">
+                  <div>
+                    <h1>납 품 명 세 표</h1>
+                    <p class="meta">협력사: <strong>${partnerName || '—'}</strong> &nbsp;|&nbsp; 발행일: ${today} &nbsp;|&nbsp; 총 ${totalCnt}건</p>
+                  </div>
+                  <div class="qr-wrap">
+                    <div class="qr-box">
+                      <svg width="72" height="72" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">
+                        <rect width="72" height="72" fill="#f9fafb"/>
+                        <rect x="4" y="4" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
+                        <rect x="10" y="10" width="16" height="16" fill="#111"/>
+                        <rect x="40" y="4" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
+                        <rect x="46" y="10" width="16" height="16" fill="#111"/>
+                        <rect x="4" y="40" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
+                        <rect x="10" y="46" width="16" height="16" fill="#111"/>
+                        <rect x="40" y="40" width="8" height="8" fill="#111"/>
+                        <rect x="52" y="40" width="8" height="8" fill="#111"/>
+                        <rect x="40" y="52" width="8" height="8" fill="#111"/>
+                        <rect x="52" y="64" width="8" height="8" fill="#111"/>
+                        <rect x="64" y="52" width="8" height="8" fill="#111"/>
+                      </svg>
+                    </div>
+                    <div class="qr-label">인수 확인<br/><span>스캔 → LOT 추적</span></div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-top">
+                    <span class="gr-badge">\u{1F4E6} ${r.gr_no || '—'}</span>
+                    ${lotNo ? `<span class="lot-badge">\u{1F3F7} ${lotNo}</span>` : ''}
+                  </div>
+                  <div class="item-name">${iname}</div>
+                  ${r.part_no ? `<div class="part-no">${r.part_no}</div>` : ''}
+                  <div class="amounts">
+                    수량 <strong>${(r.qty||0).toLocaleString()} EA</strong>
+                    &nbsp;&nbsp; 단가 <strong>${(r.unit_price||0).toLocaleString()}원</strong>
+                    &nbsp;&nbsp; 금액 <strong class="amt-highlight">${amt.toLocaleString()}원</strong>
+                  </div>
+                  <div class="delivery">납품일: ${r.receipt_date || '—'}</div>
+                </div>
+
+                <p class="note">※ QR코드를 스캔하면 LOT 추적 및 입고 확인이 가능합니다.</p>
+              </div>`
+          }).join('')
 
           const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
-            <title>납품명세서</title>
+            <title>납품명세표</title>
             <style>
-              body { font-family: '맑은 고딕', sans-serif; font-size: 12px; margin: 20px; color: #000; }
-              h2 { text-align: center; font-size: 20px; letter-spacing: 6px; margin-bottom: 20px; }
-              .info-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-              .info-table td { border: 1px solid #000; padding: 5px 8px; }
-              .info-table .lbl { background: #f0f0f0; font-weight: 700; width: 80px; }
-              table { width: 100%; border-collapse: collapse; }
-              th { background: #1e3a5f; color: #fff; padding: 6px 4px; text-align: center; font-size: 11px; border: 1px solid #1e3a5f; }
-              td { border: 1px solid #ccc; padding: 5px 4px; font-size: 11px; }
-              .total-row { font-weight: 700; background: #f8fafc; }
-              .footer { margin-top: 30px; display: flex; justify-content: flex-end; }
-              .sign-box { border: 1px solid #000; padding: 10px 24px; text-align: center; min-width: 160px; }
-              @media print { @page { margin: 15mm; } }
+              body { font-family: '맑은 고딕', 'Malgun Gothic', sans-serif; margin: 0; background:#fff; color:#111; }
+              .page { padding: 32px 40px; box-sizing: border-box; }
+              .page-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:28px; }
+              h1 { font-size:26px; letter-spacing:6px; margin:0 0 8px; }
+              .meta { font-size:13px; color:#555; margin:0; }
+              .qr-wrap { text-align:center; }
+              .qr-box { border:2px solid #d1d5db; border-radius:8px; padding:8px; display:inline-block; }
+              .qr-label { font-size:11px; font-weight:700; margin-top:6px; line-height:1.4; }
+              .qr-label span { font-weight:400; color:#6b7280; font-size:10px; }
+              .card { border:1px solid #e5e7eb; border-radius:12px; padding:22px 26px; margin-bottom:20px; }
+              .card-top { display:flex; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+              .gr-badge { background:#fef3c7; color:#92400e; padding:3px 12px; border-radius:20px; font-size:12px; font-weight:600; }
+              .lot-badge { background:#fef9c3; color:#854d0e; padding:3px 12px; border-radius:20px; font-size:12px; font-weight:600; }
+              .item-name { font-size:20px; font-weight:700; margin:0 0 4px; }
+              .part-no { font-size:13px; color:#6b7280; margin-bottom:14px; }
+              .amounts { font-size:14px; color:#374151; margin-bottom:10px; line-height:2; }
+              .amt-highlight { color:#dc2626; font-size:17px; }
+              .delivery { font-size:13px; color:#6b7280; }
+              .note { font-size:10px; color:#9ca3af; text-align:right; margin-top:8px; }
+              @media print {
+                @page { margin:12mm; size:A4 portrait; }
+                .page { padding:0; }
+              }
             </style></head><body>
-            <h2>납 품 명 세 서</h2>
-            <table class="info-table">
-              <tr>
-                <td class="lbl">공급받는자</td><td>${partnerName || '—'}</td>
-                <td class="lbl">작성일</td><td>${new Date().toLocaleDateString('ko-KR')}</td>
-              </tr>
-              <tr>
-                <td class="lbl">대상 월</td><td>${sy}년 ${sm}월</td>
-                <td class="lbl">담당부서</td><td>외주구매</td>
-              </tr>
-              <tr>
-                <td class="lbl">합계금액</td>
-                <td colspan="3" style="font-weight:700; color:#1e3a5f; font-size:14px;">
-                  ₩${printAmt.toLocaleString()}
-                </td>
-              </tr>
-            </table>
-            <table>
-              <thead><tr>
-                <th style="width:36px">No.</th><th style="width:90px">납품일</th>
-                <th>품명</th><th style="width:110px">품번/규격</th>
-                <th style="width:70px">수량</th><th style="width:36px">단위</th>
-                <th style="width:90px">단가</th><th style="width:110px">금액</th>
-                <th style="width:80px">비고</th>
-              </tr></thead>
-              <tbody>${rows}
-                <tr class="total-row">
-                  <td colspan="4" style="text-align:right; padding-right:8px">합 계</td>
-                  <td style="text-align:right">${printQty.toLocaleString()}</td>
-                  <td></td><td></td>
-                  <td style="text-align:right">₩${printAmt.toLocaleString()}</td>
-                  <td></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="footer">
-              <div class="sign-box">
-                <div style="margin-bottom:4px; font-weight:700">조이산업 (주)</div>
-                <div style="font-size:11px; color:#555; margin-bottom:16px">외주구매</div>
-                <div style="border-top:1px solid #000; padding-top:8px; font-size:11px">서명: _______________</div>
-              </div>
-            </div>
+            ${pages}
             <script>window.onload=()=>{window.print()}</script>
             </body></html>`
 
-          const w = window.open('', '_blank', 'width=900,height=700')
+          const w = window.open('', '_blank', 'width=860,height=700')
           w.document.write(html)
           w.document.close()
         }

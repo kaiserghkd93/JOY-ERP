@@ -903,9 +903,17 @@ def admin_deliver(body: AdminDeliveryReq, user: User = Depends(require_admin), d
         else:
             if not line.item_name:
                 raise HTTPException(400, "발주 없는 품목은 품목명을 입력해주세요")
-            actual_part_no = line.part_no or "MANUAL"
+            actual_part_no = line.part_no or line.item_name
             unit_price = line.unit_price or 0
             po = None
+            # 직접입고 품번이 item 테이블에 없으면 service 품목으로 자동 생성
+            if not db.get(Item, actual_part_no):
+                db.add(Item(
+                    part_no=actual_part_no, name=line.item_name,
+                    item_type="service", unit=line.item_unit or "EA",
+                    std_buy_price=unit_price,
+                ))
+                db.flush()
 
         gr_no = next_doc_no(db, "GR", "receipt", "gr_no")
         lot_no = gr_no.replace("GR-", "LOT-")
