@@ -1384,7 +1384,7 @@ export default function Receipt() {
           if (stmtPartner && r.partner_id !== stmtPartner) return false
           if (!r.receipt_date) return false
           const [ry, rm] = r.receipt_date.split('-').map(Number)
-          return ry === sy && rm === sm && r.status === '확정'
+          return ry === sy && rm === sm && r.status === 'confirmed'
         }).sort((a, b) => a.receipt_date.localeCompare(b.receipt_date))
 
         const partnerOptions = [...new Set(receipts.filter(r => r.partner_id).map(r => r.partner_id))]
