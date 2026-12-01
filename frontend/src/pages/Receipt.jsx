@@ -1429,80 +1429,170 @@ export default function Receipt() {
             const dayAmt = rows.reduce((s, r) => s + (r.qty||0)*(r.unit_price||0), 0)
             const isLast = gi === sortedDates.length - 1
             const displayDate = dt.replace(/-/g, '. ') + '.'
+            const grNos = rows.map(r => r.gr_no).join(', ')
 
-            const cards = rows.map(r => {
+            // QR: 첫 번째 GR 기준
+            const firstGr = rows[0]?.gr_no || ''
+            const qrUrl = `${ERP_BASE}/portal/receipt/${encodeURIComponent(firstGr)}`
+            const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(qrUrl)}`
+
+            // 품목 테이블 행
+            const trs = rows.map((r, idx) => {
               const iname = itemMap[r.part_no] || r.part_no || '—'
+              const pno = r.part_no && r.part_no !== iname ? r.part_no : ''
+              const display = pno ? `${iname}<br><span style="font-size:10px;color:#666">${pno}</span>` : iname
               const amt = (r.qty||0) * (r.unit_price||0)
-              const lotNo = r.gr_no ? r.gr_no.replace('GR-', 'LOT-') : ''
-              const qrUrl = `${ERP_BASE}/portal/receipt/${encodeURIComponent(r.gr_no)}`
-              const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=72x72&data=${encodeURIComponent(qrUrl)}`
-              return `
-                <div class="card">
-                  <div class="card-inner">
-                    <div class="card-body">
-                      <div class="card-top">
-                        <span class="gr-badge">\u{1F4E6} ${r.gr_no || '—'}</span>
-                        ${lotNo ? `<span class="lot-badge">\u{1F3F7} ${lotNo}</span>` : ''}
-                      </div>
-                      <div class="item-name">${iname}</div>
-                      ${r.part_no && r.part_no !== iname ? `<div class="part-no">${r.part_no}</div>` : ''}
-                      <div class="amounts">
-                        수량 <strong>${(r.qty||0).toLocaleString()} EA</strong>
-                        &nbsp;&nbsp; 단가 <strong>${(r.unit_price||0).toLocaleString()}원</strong>
-                        &nbsp;&nbsp; 금액 <strong class="amt-highlight">${amt.toLocaleString()}원</strong>
-                      </div>
-                    </div>
-                    <div class="card-qr">
-                      <img src="${qrImg}" width="72" height="72" alt="QR" />
-                      <div class="qr-sub">스캔 → LOT 추적</div>
-                    </div>
-                  </div>
-                </div>`
+              return `<tr>
+                <td style="text-align:center">${idx+1}</td>
+                <td style="text-align:left;padding-left:8px">${display}</td>
+                <td style="text-align:center;font-size:11px">${r.po_no || ''}</td>
+                <td style="text-align:right">${(r.qty||0).toLocaleString()}</td>
+                <td style="text-align:center">EA</td>
+                <td style="text-align:right">${(r.unit_price||0).toLocaleString()}</td>
+                <td style="text-align:right;font-weight:600">${amt.toLocaleString()}</td>
+                <td></td>
+              </tr>`
             }).join('')
+
+            // 빈 행 (10행 고정, 최소 채움)
+            const emptyRows = Math.max(0, 10 - rows.length)
+            const empties = Array.from({length: emptyRows}, () =>
+              `<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`
+            ).join('')
 
             return `
               <div class="page"${isLast ? '' : ' style="page-break-after:always"'}>
-                <div class="page-header">
-                  <div>
-                    <h1>납 품 명 세 표</h1>
-                    <p class="meta">협력사: <strong>${partnerName || '—'}</strong> &nbsp;|&nbsp; 발행일: ${displayDate} &nbsp;|&nbsp; 총 ${rows.length}건</p>
+                <!-- 제목행 -->
+                <div class="title-row">
+                  <div class="title-left"></div>
+                  <div class="title-center">거 &nbsp; 래 &nbsp; 명 &nbsp; 세 &nbsp; 서</div>
+                  <div class="title-right"><img src="${qrImg}" width="90" height="90" alt="QR" /></div>
+                </div>
+                <div class="doc-no">No. ${grNos} &nbsp;|&nbsp; 발행일: ${displayDate}</div>
+
+                <!-- 공급자/수신자 -->
+                <table class="info-table">
+                  <tr>
+                    <td class="section-label" rowspan="3">공<br>급<br>받<br>는<br>자</td>
+                    <td class="field-label">상호</td>
+                    <td class="field-val" colspan="3"><strong>(주)넥스젬</strong></td>
+                    <td class="section-label" rowspan="3">공<br>급<br>자</td>
+                    <td class="field-label">상호</td>
+                    <td class="field-val" colspan="3"><strong>${partnerName || '—'}</strong></td>
+                  </tr>
+                  <tr>
+                    <td class="field-label">담당부서</td>
+                    <td class="field-val">구매팀</td>
+                    <td class="field-label">납품장소</td>
+                    <td class="field-val">본사창고</td>
+                    <td class="field-label">납품일</td>
+                    <td class="field-val">${displayDate}</td>
+                    <td class="field-label">담당자</td>
+                    <td class="field-val">${partnerName || '—'}</td>
+                  </tr>
+                  <tr>
+                    <td class="field-label" colspan="2"></td><td class="field-val" colspan="2"></td>
+                    <td class="field-label" colspan="2"></td><td class="field-val" colspan="2"></td>
+                  </tr>
+                </table>
+
+                <!-- 합계 -->
+                <div class="total-row">
+                  <span class="total-label">공급가액 합계</span>
+                  <span class="total-amt">&#8361; ${dayAmt.toLocaleString()} 원</span>
+                  <span class="total-note">※ 부가세 별도</span>
+                </div>
+
+                <!-- 품목 테이블 -->
+                <table class="item-table">
+                  <thead>
+                    <tr>
+                      <th style="width:5%">NO</th>
+                      <th style="width:30%">품목명 / 규격</th>
+                      <th style="width:16%">발주번호</th>
+                      <th style="width:9%">수량</th>
+                      <th style="width:6%">단위</th>
+                      <th style="width:11%">단가(원)</th>
+                      <th style="width:13%">금액(원)</th>
+                      <th style="width:10%">비고</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${trs}
+                    ${empties}
+                  </tbody>
+                </table>
+
+                <!-- 확인란 -->
+                <div class="confirm-row">
+                  <div class="confirm-box">
+                    <div class="confirm-title">공 급 자 확 인</div>
+                    <div class="confirm-body">
+                      <div class="confirm-label">상호</div>
+                      <div class="confirm-val">${partnerName || '—'}</div>
+                      <div class="confirm-stamp"><span class="stamp-circle">인</span></div>
+                    </div>
                   </div>
-                  <div class="day-amt">
-                    <div class="amt-label">일계금액</div>
-                    <div class="amt-val">${dayAmt.toLocaleString()}원</div>
+                  <div class="confirm-box">
+                    <div class="confirm-title">수 령 자 확 인</div>
+                    <div class="confirm-body">
+                      <div class="confirm-label">상호</div>
+                      <div class="confirm-val">(주)넥스젬</div>
+                      <div class="confirm-stamp"><span class="stamp-circle">인</span></div>
+                    </div>
                   </div>
                 </div>
-                ${cards}
-                <p class="note">※ QR코드를 스캔하면 LOT 추적 및 입고 확인이 가능합니다.</p>
+                <p class="foot-note">본 명세서는 납품 확인용 서류입니다. &nbsp; (주)넥스젬 구매팀 보관용</p>
               </div>`
           }).join('')
 
           const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
-            <title>납품명세표</title>
+            <title>거래명세서</title>
             <style>
-              body { font-family: '맑은 고딕', 'Malgun Gothic', sans-serif; margin: 0; background:#fff; color:#111; }
-              .page { padding: 32px 40px; box-sizing: border-box; }
-              .page-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; border-bottom:2px solid #1e3a5f; padding-bottom:16px; }
-              h1 { font-size:26px; letter-spacing:6px; margin:0 0 8px; color:#1e3a5f; }
-              .meta { font-size:13px; color:#555; margin:0; }
-              .day-amt { text-align:right; }
-              .amt-label { font-size:11px; color:#888; }
-              .amt-val { font-size:20px; font-weight:700; color:#1e3a5f; }
-              .card { border:1px solid #e5e7eb; border-radius:10px; padding:16px 20px; margin-bottom:12px; }
-              .card-inner { display:flex; justify-content:space-between; align-items:center; gap:16px; }
-              .card-body { flex:1; }
-              .card-qr { text-align:center; flex-shrink:0; }
-              .qr-sub { font-size:9px; color:#9ca3af; margin-top:4px; }
-              .card-top { display:flex; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
-              .gr-badge { background:#fef3c7; color:#92400e; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
-              .lot-badge { background:#fef9c3; color:#854d0e; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
-              .item-name { font-size:17px; font-weight:700; margin:0 0 2px; }
-              .part-no { font-size:12px; color:#6b7280; margin-bottom:8px; }
-              .amounts { font-size:13px; color:#374151; }
-              .amt-highlight { color:#dc2626; font-size:15px; }
-              .note { font-size:10px; color:#9ca3af; text-align:right; margin-top:12px; }
+              * { box-sizing: border-box; }
+              body { font-family: '맑은 고딕', 'Malgun Gothic', sans-serif; margin:0; background:#fff; color:#111; font-size:12px; }
+              .page { padding: 20px 28px; }
+
+              /* 제목 */
+              .title-row { display:flex; align-items:center; margin-bottom:4px; }
+              .title-left { flex:1; }
+              .title-center { flex:2; text-align:center; font-size:22px; font-weight:700; letter-spacing:6px; }
+              .title-right { flex:1; text-align:right; }
+              .doc-no { text-align:center; font-size:11px; color:#555; margin-bottom:10px; }
+
+              /* 정보 테이블 */
+              .info-table { width:100%; border-collapse:collapse; margin-bottom:8px; }
+              .info-table td { border:1px solid #aaa; padding:4px 7px; font-size:11px; }
+              .section-label { background:#2c3e50; color:#fff; font-size:11px; font-weight:700; text-align:center; writing-mode:vertical-rl; letter-spacing:2px; padding:6px 4px; width:22px; }
+              .field-label { background:#f0f0f0; font-weight:600; color:#333; white-space:nowrap; width:60px; }
+              .field-val { min-width:80px; }
+
+              /* 합계 */
+              .total-row { display:flex; align-items:baseline; gap:16px; border:1px solid #aaa; padding:7px 12px; margin-bottom:6px; background:#fafafa; }
+              .total-label { font-weight:700; font-size:12px; }
+              .total-amt { font-size:18px; font-weight:800; color:#1a237e; letter-spacing:1px; }
+              .total-note { font-size:10px; color:#888; margin-left:auto; }
+
+              /* 품목 테이블 */
+              .item-table { width:100%; border-collapse:collapse; margin-bottom:8px; }
+              .item-table th { background:#2c3e50; color:#fff; padding:5px 4px; text-align:center; font-size:11px; border:1px solid #aaa; }
+              .item-table td { border:1px solid #ccc; padding:4px 4px; font-size:11px; height:22px; }
+              .item-table tbody tr:nth-child(even) { background:#fafafa; }
+
+              /* 확인란 */
+              .confirm-row { display:flex; gap:12px; margin-bottom:6px; }
+              .confirm-box { flex:1; border:1px solid #aaa; }
+              .confirm-title { background:#2c3e50; color:#fff; text-align:center; padding:4px; font-size:11px; font-weight:700; letter-spacing:3px; }
+              .confirm-body { display:flex; align-items:center; padding:8px 12px; min-height:52px; gap:8px; }
+              .confirm-label { font-size:10px; color:#888; }
+              .confirm-val { font-size:13px; font-weight:600; flex:1; }
+              .confirm-stamp { margin-left:auto; }
+              .stamp-circle { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:50%; border:2px solid #cc0000; color:#cc0000; font-size:14px; font-weight:700; }
+
+              .foot-note { font-size:10px; color:#888; text-align:right; margin:0; padding-top:4px; }
+
               @media print {
-                @page { margin:12mm; size:A4 portrait; }
+                @page { margin:10mm; size:A4 portrait; }
                 .page { padding:0; }
               }
             </style></head><body>
@@ -1510,7 +1600,7 @@ export default function Receipt() {
             <script>window.onload=()=>{window.print()}</script>
             </body></html>`
 
-          const w = window.open('', '_blank', 'width=860,height=700')
+          const w = window.open('', '_blank', 'width=860,height=760')
           w.document.write(html)
           w.document.close()
         }
