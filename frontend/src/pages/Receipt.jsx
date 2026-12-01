@@ -1473,16 +1473,16 @@ export default function Receipt() {
                 <!-- 공급자/수신자 -->
                 <table class="info-table">
                   <tr>
-                    <td class="section-label" rowspan="3">공<br>급<br>받<br>는<br>자</td>
+                    <td class="section-label" rowspan="3">공급받는자</td>
                     <td class="field-label">상호</td>
                     <td class="field-val" colspan="3"><strong>(주)넥스젬</strong></td>
-                    <td class="section-label" rowspan="3">공<br>급<br>자</td>
+                    <td class="section-label" rowspan="3">공급자</td>
                     <td class="field-label">상호</td>
                     <td class="field-val" colspan="3"><strong>${partnerName || '—'}</strong></td>
                   </tr>
                   <tr>
                     <td class="field-label">담당부서</td>
-                    <td class="field-val">구매팀</td>
+                    <td class="field-val">외주구매파트</td>
                     <td class="field-label">납품장소</td>
                     <td class="field-val">본사창고</td>
                     <td class="field-label">납품일</td>
@@ -1542,7 +1542,7 @@ export default function Receipt() {
                     </div>
                   </div>
                 </div>
-                <p class="foot-note">본 명세서는 납품 확인용 서류입니다. &nbsp; (주)넥스젬 구매팀 보관용</p>
+                <p class="foot-note">본 명세서는 납품 확인용 서류입니다. &nbsp; (주)넥스젬 외주구매 보관용</p>
               </div>`
           }).join('')
 
