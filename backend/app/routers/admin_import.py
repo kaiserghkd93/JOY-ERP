@@ -1,6 +1,6 @@
 """데이터 마이그레이션용 임시 엔드포인트"""
 import hashlib, os
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text, inspect
 from sqlalchemy.orm import Session
 from app.database import get_db, engine
@@ -247,6 +247,43 @@ def purge_portal_test_receipts(db: Session = Depends(get_db), _: User = Depends(
         ncrs = db.query(NonConformance).filter(NonConformance.gr_no == gr_no).all()
         for ncr in ncrs:
             db.delete(ncr)
+        db.delete(r)
+        deleted.append(gr_no)
+
+    db.commit()
+    return {"deleted": deleted, "skipped": skipped, "total_deleted": len(deleted)}
+
+
+@router.post("/purge-midas-nov-extra")
+def purge_midas_nov_extra(confirm: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """마이더스시스템 11월 엑셀 외 기등록 19건 강제 삭제 (stock_ledger + inspection 포함)"""
+    if confirm != "DELETE_MIDAS_NOV_EXTRA":
+        raise HTTPException(400, "confirm='DELETE_MIDAS_NOV_EXTRA' 를 전달하세요")
+
+    from app.models.purchase import Receipt
+    from app.models.quality import Inspection, NonConformance
+
+    targets = [
+        "GR-20261118-001","GR-20261118-002",
+        "GR-20261109-006","GR-20261109-007","GR-20261109-001","GR-20261109-011",
+        "GR-20261106-006","GR-20261106-002","GR-20261106-003","GR-20261106-005",
+        "GR-20261106-009","GR-20261106-007","GR-20261106-004",
+        "GR-20261105-008","GR-20261104-001",
+        "GR-20261102-003","GR-20261102-087","GR-20261102-086","GR-20261102-085",
+    ]
+    deleted = []
+    skipped = []
+
+    for gr_no in targets:
+        r = db.get(Receipt, gr_no)
+        if not r:
+            skipped.append(gr_no)
+            continue
+        db.execute(text("DELETE FROM stock_ledger WHERE ref_no = :g"), {"g": gr_no})
+        insp = db.query(Inspection).filter(Inspection.gr_no == gr_no).first()
+        if insp:
+            db.query(NonConformance).filter(NonConformance.gr_no == gr_no).delete()
+            db.delete(insp)
         db.delete(r)
         deleted.append(gr_no)
 
