@@ -1150,6 +1150,11 @@ export default function Receipt() {
   const [assignOutsourcePrice, setAssignOutsourcePrice] = useState('')
   const [tab, setTab] = useState('receipts')
   const [receiptView, setReceiptView] = useState('all')
+  const [stmtYM, setStmtYM] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`
+  })
+  const [stmtPartner, setStmtPartner] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [showDirectModal, setShowDirectModal] = useState(false)
   const [showOutsourceModal, setShowOutsourceModal] = useState(false)
@@ -1250,7 +1255,7 @@ export default function Receipt() {
       <div className="erp-panel" style={{marginBottom:8}}>
         <div className="erp-actions">
           <div className="qdate-bar">
-            {[['receipts','입고 목록'],['inspect','검사 내역']].map(([v,l])=>(
+            {[['receipts','입고 목록'],['inspect','검사 내역'],['statement','명세표']].map(([v,l])=>(
               <button key={v} className={`qdate-btn${tab===v?' active':''}`} onClick={()=>setTab(v)}>{l}</button>
             ))}
           </div>
@@ -1371,6 +1376,197 @@ export default function Receipt() {
         </div>
         </>
       )}
+
+      {tab === 'statement' && (() => {
+        const [sy, sm] = stmtYM.split('-').map(Number)
+        const filtered = receipts.filter(r => {
+          if (!r.partner_id) return false
+          if (stmtPartner && r.partner_id !== stmtPartner) return false
+          if (!r.receipt_date) return false
+          const [ry, rm] = r.receipt_date.split('-').map(Number)
+          return ry === sy && rm === sm && r.status === '확정'
+        }).sort((a, b) => a.receipt_date.localeCompare(b.receipt_date))
+
+        const partnerOptions = [...new Set(receipts.filter(r => r.partner_id).map(r => r.partner_id))]
+        const partnerName = allPartners.find(p => p.partner_id === stmtPartner)?.name || stmtPartner
+
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0)
+        const totalAmt = filtered.reduce((s, r) => s + (r.qty || 0) * (r.unit_price || 0), 0)
+
+        const printStatement = () => {
+          const rows = filtered.map((r, i) => `
+            <tr>
+              <td style="text-align:center">${i+1}</td>
+              <td>${r.receipt_date}</td>
+              <td>${itemMap[r.part_no] || r.part_no}</td>
+              <td style="text-align:center">${r.part_no}</td>
+              <td style="text-align:right">${(r.qty||0).toLocaleString()}</td>
+              <td style="text-align:center">EA</td>
+              <td style="text-align:right">₩${(r.unit_price||0).toLocaleString()}</td>
+              <td style="text-align:right">₩${((r.qty||0)*(r.unit_price||0)).toLocaleString()}</td>
+              <td></td>
+            </tr>`).join('')
+
+          const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+            <title>납품명세서</title>
+            <style>
+              body { font-family: '맑은 고딕', sans-serif; font-size: 12px; margin: 20px; color: #000; }
+              h2 { text-align: center; font-size: 20px; letter-spacing: 6px; margin-bottom: 20px; }
+              .info-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+              .info-table td { border: 1px solid #000; padding: 5px 8px; }
+              .info-table .lbl { background: #f0f0f0; font-weight: 700; width: 80px; }
+              table { width: 100%; border-collapse: collapse; }
+              th { background: #1e3a5f; color: #fff; padding: 6px 4px; text-align: center; font-size: 11px; border: 1px solid #1e3a5f; }
+              td { border: 1px solid #ccc; padding: 5px 4px; font-size: 11px; }
+              .total-row { font-weight: 700; background: #f8fafc; }
+              .footer { margin-top: 30px; display: flex; justify-content: flex-end; }
+              .sign-box { border: 1px solid #000; padding: 10px 24px; text-align: center; min-width: 160px; }
+              @media print { @page { margin: 15mm; } }
+            </style></head><body>
+            <h2>납 품 명 세 서</h2>
+            <table class="info-table">
+              <tr>
+                <td class="lbl">공급받는자</td><td>${partnerName || '—'}</td>
+                <td class="lbl">작성일</td><td>${new Date().toLocaleDateString('ko-KR')}</td>
+              </tr>
+              <tr>
+                <td class="lbl">대상 월</td><td>${sy}년 ${sm}월</td>
+                <td class="lbl">담당부서</td><td>외주구매</td>
+              </tr>
+              <tr>
+                <td class="lbl">합계금액</td>
+                <td colspan="3" style="font-weight:700; color:#1e3a5f; font-size:14px;">
+                  ₩${totalAmt.toLocaleString()}
+                </td>
+              </tr>
+            </table>
+            <table>
+              <thead><tr>
+                <th style="width:36px">No.</th><th style="width:90px">납품일</th>
+                <th>품명</th><th style="width:110px">품번/규격</th>
+                <th style="width:70px">수량</th><th style="width:36px">단위</th>
+                <th style="width:90px">단가</th><th style="width:110px">금액</th>
+                <th style="width:80px">비고</th>
+              </tr></thead>
+              <tbody>${rows}
+                <tr class="total-row">
+                  <td colspan="4" style="text-align:right; padding-right:8px">합 계</td>
+                  <td style="text-align:right">${totalQty.toLocaleString()}</td>
+                  <td></td><td></td>
+                  <td style="text-align:right">₩${totalAmt.toLocaleString()}</td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="footer">
+              <div class="sign-box">
+                <div style="margin-bottom:4px; font-weight:700">조이산업 (주)</div>
+                <div style="font-size:11px; color:#555; margin-bottom:16px">외주구매</div>
+                <div style="border-top:1px solid #000; padding-top:8px; font-size:11px">서명: _______________</div>
+              </div>
+            </div>
+            <script>window.onload=()=>{window.print()}</script>
+            </body></html>`
+
+          const w = window.open('', '_blank', 'width=900,height=700')
+          w.document.write(html)
+          w.document.close()
+        }
+
+        return (
+          <div className="erp-panel">
+            {/* 필터 */}
+            <div style={{ display:'flex', gap:12, alignItems:'center', marginBottom:16, flexWrap:'wrap' }}>
+              <div>
+                <label style={{ fontSize:12, fontWeight:600, marginRight:6 }}>조회 월</label>
+                <input type="month" value={stmtYM} onChange={e=>setStmtYM(e.target.value)}
+                  style={{ padding:'5px 8px', border:'1px solid #cbd5e1', borderRadius:6, fontSize:13 }} />
+              </div>
+              <div>
+                <label style={{ fontSize:12, fontWeight:600, marginRight:6 }}>업체명</label>
+                <select value={stmtPartner} onChange={e=>setStmtPartner(e.target.value)}
+                  style={{ padding:'5px 10px', border:'1px solid #cbd5e1', borderRadius:6, fontSize:13, minWidth:160 }}>
+                  <option value="">전체</option>
+                  {partnerOptions.map(pid => (
+                    <option key={pid} value={pid}>
+                      {allPartners.find(p=>p.partner_id===pid)?.name || pid}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button className="btn btn-primary" style={{ marginLeft:'auto' }}
+                disabled={!stmtPartner}
+                onClick={printStatement}>
+                🖨 명세표 출력
+              </button>
+            </div>
+
+            {/* 결과 요약 */}
+            <div style={{ display:'flex', gap:16, marginBottom:12 }}>
+              <div style={{ background:'#f0f9ff', border:'1px solid #bae6fd', borderRadius:8, padding:'10px 20px' }}>
+                <div style={{ fontSize:11, color:'#0369a1', fontWeight:600 }}>{sy}년 {sm}월 입고건수</div>
+                <div style={{ fontSize:20, fontWeight:700, color:'#0c4a6e' }}>{filtered.length}건</div>
+              </div>
+              <div style={{ background:'#f0fdf4', border:'1px solid #bbf7d0', borderRadius:8, padding:'10px 20px' }}>
+                <div style={{ fontSize:11, color:'#15803d', fontWeight:600 }}>합계 금액</div>
+                <div style={{ fontSize:20, fontWeight:700, color:'#14532d' }}>₩{totalAmt.toLocaleString()}</div>
+              </div>
+            </div>
+
+            {/* 미리보기 테이블 */}
+            <div className="result-bar">
+              <span className="result-bar-title">
+                {partnerName ? `${partnerName} — ` : ''}{sy}년 {sm}월 납품 목록
+              </span>
+              <span className="result-bar-count">{filtered.length}건</span>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>No.</th><th>납품일</th><th>협력사</th>
+                    <th>품목</th><th>품번</th>
+                    <th style={{textAlign:'right'}}>수량</th><th>단위</th>
+                    <th style={{textAlign:'right'}}>단가</th>
+                    <th style={{textAlign:'right'}}>금액</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.length === 0 && (
+                    <tr><td colSpan={9} className="empty">
+                      {stmtPartner ? '해당 월/업체 입고 확정 데이터 없음' : '업체를 선택하세요'}
+                    </td></tr>
+                  )}
+                  {filtered.map((r, i) => (
+                    <tr key={r.gr_no}>
+                      <td style={{ textAlign:'center', color:'#94a3b8', fontSize:11 }}>{i+1}</td>
+                      <td>{r.receipt_date}</td>
+                      <td>{allPartners.find(p=>p.partner_id===r.partner_id)?.name || r.partner_id}</td>
+                      <td>{itemMap[r.part_no] || ''}</td>
+                      <td style={{ fontSize:11, color:'#64748b' }}>{r.part_no}</td>
+                      <td style={{ textAlign:'right' }}>{(r.qty||0).toLocaleString()}</td>
+                      <td style={{ textAlign:'center', color:'#94a3b8' }}>EA</td>
+                      <td style={{ textAlign:'right' }}>₩{(r.unit_price||0).toLocaleString()}</td>
+                      <td style={{ textAlign:'right', fontWeight:600 }}>
+                        ₩{((r.qty||0)*(r.unit_price||0)).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                  {filtered.length > 0 && (
+                    <tr style={{ fontWeight:700, background:'var(--bg-soft,#f8fafc)' }}>
+                      <td colSpan={5} style={{ textAlign:'right', paddingRight:12 }}>합 계</td>
+                      <td style={{ textAlign:'right' }}>{totalQty.toLocaleString()}</td>
+                      <td />
+                      <td />
+                      <td style={{ textAlign:'right', color:'#1d4ed8' }}>₩{totalAmt.toLocaleString()}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      })()}
 
       {showModal && <ReceiptModal onClose={() => setShowModal(false)} onSaved={() => { setShowModal(false); load() }} />}
       {showDirectModal && <DirectReceiptModal onClose={() => setShowDirectModal(false)} onSaved={() => { setShowDirectModal(false); load() }} />}
