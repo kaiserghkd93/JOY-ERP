@@ -1413,57 +1413,66 @@ export default function Receipt() {
         const printAmt = printRows.reduce((s, r) => s + (r.qty || 0) * (r.unit_price || 0), 0)
 
         const printStatement = () => {
-          const today = new Date().toLocaleDateString('ko-KR')
-          const totalCnt = printRows.length
+          const ERP_BASE = 'https://joy-erp-production.up.railway.app'
 
-          const pages = printRows.map((r, i) => {
-            const iname = itemMap[r.part_no] || r.part_no || '—'
-            const amt = (r.qty||0) * (r.unit_price||0)
-            const lotNo = r.gr_no ? r.gr_no.replace('GR-', 'LOT-') : ''
-            const isLast = i === totalCnt - 1
+          // 납품일별 그룹핑 (날짜 오름차순)
+          const groups = {}
+          printRows.forEach(r => {
+            const dt = r.receipt_date || '—'
+            if (!groups[dt]) groups[dt] = []
+            groups[dt].push(r)
+          })
+          const sortedDates = Object.keys(groups).sort()
+
+          const pages = sortedDates.map((dt, gi) => {
+            const rows = groups[dt]
+            const dayAmt = rows.reduce((s, r) => s + (r.qty||0)*(r.unit_price||0), 0)
+            const isLast = gi === sortedDates.length - 1
+            const displayDate = dt.replace(/-/g, '. ') + '.'
+
+            const cards = rows.map(r => {
+              const iname = itemMap[r.part_no] || r.part_no || '—'
+              const amt = (r.qty||0) * (r.unit_price||0)
+              const lotNo = r.gr_no ? r.gr_no.replace('GR-', 'LOT-') : ''
+              const qrUrl = `${ERP_BASE}/portal/receipt/${encodeURIComponent(r.gr_no)}`
+              const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=72x72&data=${encodeURIComponent(qrUrl)}`
+              return `
+                <div class="card">
+                  <div class="card-inner">
+                    <div class="card-body">
+                      <div class="card-top">
+                        <span class="gr-badge">\u{1F4E6} ${r.gr_no || '—'}</span>
+                        ${lotNo ? `<span class="lot-badge">\u{1F3F7} ${lotNo}</span>` : ''}
+                      </div>
+                      <div class="item-name">${iname}</div>
+                      ${r.part_no && r.part_no !== iname ? `<div class="part-no">${r.part_no}</div>` : ''}
+                      <div class="amounts">
+                        수량 <strong>${(r.qty||0).toLocaleString()} EA</strong>
+                        &nbsp;&nbsp; 단가 <strong>${(r.unit_price||0).toLocaleString()}원</strong>
+                        &nbsp;&nbsp; 금액 <strong class="amt-highlight">${amt.toLocaleString()}원</strong>
+                      </div>
+                    </div>
+                    <div class="card-qr">
+                      <img src="${qrImg}" width="72" height="72" alt="QR" />
+                      <div class="qr-sub">스캔 → LOT 추적</div>
+                    </div>
+                  </div>
+                </div>`
+            }).join('')
+
             return `
               <div class="page"${isLast ? '' : ' style="page-break-after:always"'}>
                 <div class="page-header">
                   <div>
                     <h1>납 품 명 세 표</h1>
-                    <p class="meta">협력사: <strong>${partnerName || '—'}</strong> &nbsp;|&nbsp; 발행일: ${today} &nbsp;|&nbsp; 총 ${totalCnt}건</p>
+                    <p class="meta">협력사: <strong>${partnerName || '—'}</strong> &nbsp;|&nbsp; 발행일: ${displayDate} &nbsp;|&nbsp; 총 ${rows.length}건</p>
                   </div>
-                  <div class="qr-wrap">
-                    <div class="qr-box">
-                      <svg width="72" height="72" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">
-                        <rect width="72" height="72" fill="#f9fafb"/>
-                        <rect x="4" y="4" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
-                        <rect x="10" y="10" width="16" height="16" fill="#111"/>
-                        <rect x="40" y="4" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
-                        <rect x="46" y="10" width="16" height="16" fill="#111"/>
-                        <rect x="4" y="40" width="28" height="28" fill="none" stroke="#111" stroke-width="3"/>
-                        <rect x="10" y="46" width="16" height="16" fill="#111"/>
-                        <rect x="40" y="40" width="8" height="8" fill="#111"/>
-                        <rect x="52" y="40" width="8" height="8" fill="#111"/>
-                        <rect x="40" y="52" width="8" height="8" fill="#111"/>
-                        <rect x="52" y="64" width="8" height="8" fill="#111"/>
-                        <rect x="64" y="52" width="8" height="8" fill="#111"/>
-                      </svg>
-                    </div>
-                    <div class="qr-label">인수 확인<br/><span>스캔 → LOT 추적</span></div>
+                  <div class="day-amt">
+                    <div class="amt-label">일계금액</div>
+                    <div class="amt-val">${dayAmt.toLocaleString()}원</div>
                   </div>
                 </div>
-
-                <div class="card">
-                  <div class="card-top">
-                    <span class="gr-badge">\u{1F4E6} ${r.gr_no || '—'}</span>
-                    ${lotNo ? `<span class="lot-badge">\u{1F3F7} ${lotNo}</span>` : ''}
-                  </div>
-                  <div class="item-name">${iname}</div>
-                  ${r.part_no ? `<div class="part-no">${r.part_no}</div>` : ''}
-                  <div class="amounts">
-                    수량 <strong>${(r.qty||0).toLocaleString()} EA</strong>
-                    &nbsp;&nbsp; 단가 <strong>${(r.unit_price||0).toLocaleString()}원</strong>
-                    &nbsp;&nbsp; 금액 <strong class="amt-highlight">${amt.toLocaleString()}원</strong>
-                  </div>
-                  <div class="delivery">납품일: ${r.receipt_date || '—'}</div>
-                </div>
-
+                ${cards}
                 <p class="note">※ QR코드를 스캔하면 LOT 추적 및 입고 확인이 가능합니다.</p>
               </div>`
           }).join('')
@@ -1473,23 +1482,25 @@ export default function Receipt() {
             <style>
               body { font-family: '맑은 고딕', 'Malgun Gothic', sans-serif; margin: 0; background:#fff; color:#111; }
               .page { padding: 32px 40px; box-sizing: border-box; }
-              .page-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:28px; }
-              h1 { font-size:26px; letter-spacing:6px; margin:0 0 8px; }
+              .page-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; border-bottom:2px solid #1e3a5f; padding-bottom:16px; }
+              h1 { font-size:26px; letter-spacing:6px; margin:0 0 8px; color:#1e3a5f; }
               .meta { font-size:13px; color:#555; margin:0; }
-              .qr-wrap { text-align:center; }
-              .qr-box { border:2px solid #d1d5db; border-radius:8px; padding:8px; display:inline-block; }
-              .qr-label { font-size:11px; font-weight:700; margin-top:6px; line-height:1.4; }
-              .qr-label span { font-weight:400; color:#6b7280; font-size:10px; }
-              .card { border:1px solid #e5e7eb; border-radius:12px; padding:22px 26px; margin-bottom:20px; }
-              .card-top { display:flex; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
-              .gr-badge { background:#fef3c7; color:#92400e; padding:3px 12px; border-radius:20px; font-size:12px; font-weight:600; }
-              .lot-badge { background:#fef9c3; color:#854d0e; padding:3px 12px; border-radius:20px; font-size:12px; font-weight:600; }
-              .item-name { font-size:20px; font-weight:700; margin:0 0 4px; }
-              .part-no { font-size:13px; color:#6b7280; margin-bottom:14px; }
-              .amounts { font-size:14px; color:#374151; margin-bottom:10px; line-height:2; }
-              .amt-highlight { color:#dc2626; font-size:17px; }
-              .delivery { font-size:13px; color:#6b7280; }
-              .note { font-size:10px; color:#9ca3af; text-align:right; margin-top:8px; }
+              .day-amt { text-align:right; }
+              .amt-label { font-size:11px; color:#888; }
+              .amt-val { font-size:20px; font-weight:700; color:#1e3a5f; }
+              .card { border:1px solid #e5e7eb; border-radius:10px; padding:16px 20px; margin-bottom:12px; }
+              .card-inner { display:flex; justify-content:space-between; align-items:center; gap:16px; }
+              .card-body { flex:1; }
+              .card-qr { text-align:center; flex-shrink:0; }
+              .qr-sub { font-size:9px; color:#9ca3af; margin-top:4px; }
+              .card-top { display:flex; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
+              .gr-badge { background:#fef3c7; color:#92400e; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+              .lot-badge { background:#fef9c3; color:#854d0e; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+              .item-name { font-size:17px; font-weight:700; margin:0 0 2px; }
+              .part-no { font-size:12px; color:#6b7280; margin-bottom:8px; }
+              .amounts { font-size:13px; color:#374151; }
+              .amt-highlight { color:#dc2626; font-size:15px; }
+              .note { font-size:10px; color:#9ca3af; text-align:right; margin-top:12px; }
               @media print {
                 @page { margin:12mm; size:A4 portrait; }
                 .page { padding:0; }
