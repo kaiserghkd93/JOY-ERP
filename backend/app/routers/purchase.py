@@ -192,6 +192,127 @@ def list_receipts(
     return q.order_by(Receipt.receipt_date.desc()).all()
 
 
+@router.get("/receipts/export")
+def export_receipts_excel(
+    partner_id: str,
+    year_month: str | None = None,   # "2026-11" 형식
+    date_from: str | None = None,
+    date_to: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """업체별 입고내역 엑셀 다운로드 (마감자료용)"""
+    import openpyxl
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    partner = db.get(Partner, partner_id)
+    if not partner:
+        raise HTTPException(404, f"거래처 없음: {partner_id}")
+
+    q = db.query(Receipt).filter(Receipt.partner_id == partner_id)
+    if year_month:
+        q = q.filter(Receipt.receipt_date.like(f"{year_month}%"))
+    if date_from:
+        q = q.filter(Receipt.receipt_date >= date_from)
+    if date_to:
+        q = q.filter(Receipt.receipt_date <= date_to)
+    rows = q.order_by(Receipt.receipt_date.asc(), Receipt.gr_no.asc()).all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    period_label = year_month or (f"{date_from}~{date_to}" if date_from else "전체")
+    ws.title = "입고내역"
+
+    # 스타일
+    header_fill = PatternFill("solid", fgColor="1F5C99")
+    header_font = Font(bold=True, color="FFFFFF", size=10)
+    total_fill  = PatternFill("solid", fgColor="E8F0FE")
+    total_font  = Font(bold=True, size=10)
+    thin = Side(border_style="thin", color="CCCCCC")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    center = Alignment(horizontal="center", vertical="center")
+    right  = Alignment(horizontal="right",  vertical="center")
+
+    # 제목
+    ws.merge_cells("A1:H1")
+    title_cell = ws["A1"]
+    title_cell.value = f"{partner.name}  입고내역  ({period_label})"
+    title_cell.font = Font(bold=True, size=13)
+    title_cell.alignment = center
+
+    # 헤더
+    headers = ["No", "입고일", "GR번호", "품번", "품명", "수량", "단가", "금액"]
+    col_widths = [6, 13, 18, 18, 36, 10, 12, 14]
+    for ci, (h, w) in enumerate(zip(headers, col_widths), 1):
+        cell = ws.cell(row=2, column=ci, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = center
+        cell.border = border
+        ws.column_dimensions[get_column_letter(ci)].width = w
+
+    ws.row_dimensions[2].height = 20
+
+    # 데이터
+    total_qty = 0
+    total_amt = 0.0
+    for idx, rec in enumerate(rows, 1):
+        r = idx + 2
+        qty   = rec.qty or 0
+        price = rec.unit_price or 0
+        amt   = qty * price
+        total_qty += qty
+        total_amt += amt
+
+        vals = [idx, str(rec.receipt_date), rec.gr_no,
+                rec.part_no or "", rec.item_name or "",
+                qty, price, amt]
+        for ci, v in enumerate(vals, 1):
+            cell = ws.cell(row=r, column=ci, value=v)
+            cell.border = border
+            if ci in (1,):
+                cell.alignment = center
+            elif ci in (6, 7, 8):
+                cell.alignment = right
+                if ci in (7, 8):
+                    cell.number_format = '#,##0'
+            else:
+                cell.alignment = Alignment(vertical="center")
+
+    # 합계
+    tr = len(rows) + 3
+    ws.merge_cells(f"A{tr}:E{tr}")
+    s_cell = ws[f"A{tr}"]
+    s_cell.value = "합  계"
+    s_cell.font = total_font
+    s_cell.fill = total_fill
+    s_cell.alignment = center
+    s_cell.border = border
+
+    for ci, v in [(6, total_qty), (7, ""), (8, total_amt)]:
+        cell = ws.cell(row=tr, column=ci, value=v)
+        cell.font = total_font
+        cell.fill = total_fill
+        cell.alignment = right
+        cell.border = border
+        if ci in (8,):
+            cell.number_format = '#,##0'
+
+    ws.freeze_panes = "A3"
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    fname_base = f"{partner.name}_입고내역_{period_label.replace('-','').replace('~','_')}.xlsx"
+    fname_encoded = quote(fname_base, safe='')
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{fname_encoded}"},
+    )
+
+
 @router.patch("/receipts/{gr_no}/delivered-qty")
 def set_delivered_qty(gr_no: str, body: dict, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     """거래명세표 납품수량 기록 (외주처 발행 기준)"""

@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from datetime import date
+from io import BytesIO
+from urllib.parse import quote as url_quote
 from app.database import get_db
 from app.models.sales import SalesOrder, Shipment, SOStatus, ShipmentStatus
 from app.models.master import Partner, Item
@@ -340,6 +342,132 @@ def list_shipments(
         d["item_name"] = item_map.get(sh.part_no)
         result.append(d)
     return result
+
+
+@router.get("/shipments/export")
+def export_shipments_excel(
+    partner_id: str | None = None,
+    year: int | None = None,
+    month: int | None = None,
+    db: Session = Depends(get_db),
+):
+    """업체별 출하내역 엑셀 다운로드 (마감자료용)"""
+    import openpyxl
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    _year = year or date.today().year
+    q = db.query(Shipment).filter(
+        Shipment.status != ShipmentStatus.cancelled,
+        func.extract('year', Shipment.ship_date) == _year,
+    )
+    if month:
+        q = q.filter(func.extract('month', Shipment.ship_date) == month)
+    if partner_id:
+        q = q.join(SalesOrder).filter(SalesOrder.partner_id == partner_id)
+    shipments = q.order_by(Shipment.ship_date.asc(), Shipment.sh_no).all()
+
+    so_nos = list({sh.so_no for sh in shipments})
+    so_map = {so.so_no: so for so in db.query(SalesOrder).filter(SalesOrder.so_no.in_(so_nos)).all()} if so_nos else {}
+    partner_ids = list({so.partner_id for so in so_map.values()})
+    partner_map = {p.partner_id: p.name for p in db.query(Partner.partner_id, Partner.name).filter(Partner.partner_id.in_(partner_ids)).all()} if partner_ids else {}
+    part_nos = list({sh.part_no for sh in shipments})
+    item_map = {i.part_no: i.name for i in db.query(Item.part_no, Item.name).filter(Item.part_no.in_(part_nos)).all()} if part_nos else {}
+
+    # 파트너 이름
+    if partner_id:
+        p_obj = db.get(Partner, partner_id)
+        partner_label = p_obj.name if p_obj else partner_id
+    else:
+        partner_label = "전체"
+
+    period_label = f"{_year}년{month}월" if month else f"{_year}년"
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "출하내역"
+
+    header_fill = PatternFill("solid", fgColor="1F5C99")
+    header_font = Font(bold=True, color="FFFFFF", size=10)
+    total_fill  = PatternFill("solid", fgColor="E8F0FE")
+    total_font  = Font(bold=True, size=10)
+    thin = Side(border_style="thin", color="CCCCCC")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    center = Alignment(horizontal="center", vertical="center")
+    right  = Alignment(horizontal="right",  vertical="center")
+
+    ws.merge_cells("A1:I1")
+    tc = ws["A1"]
+    tc.value = f"{partner_label}  출하내역  ({period_label})"
+    tc.font = Font(bold=True, size=13)
+    tc.alignment = center
+
+    headers = ["No", "출하일", "출하번호", "수주번호", "고객사", "품번", "품명", "수량", "단가", "금액"]
+    col_widths = [5, 12, 18, 18, 14, 18, 36, 10, 12, 14]
+    for ci, (h, w) in enumerate(zip(headers, col_widths), 1):
+        cell = ws.cell(row=2, column=ci, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = center
+        cell.border = border
+        ws.column_dimensions[get_column_letter(ci)].width = w
+    ws.row_dimensions[2].height = 20
+
+    total_qty = 0
+    total_amt = 0.0
+    for idx, sh in enumerate(shipments, 1):
+        r = idx + 2
+        so = so_map.get(sh.so_no)
+        pid = so.partner_id if so else None
+        pname = partner_map.get(pid, pid or '') if pid else ''
+        iname = item_map.get(sh.part_no, '')
+        qty   = sh.qty or 0
+        price = float(sh.unit_price or 0)
+        amt   = qty * price
+        total_qty += qty
+        total_amt += amt
+
+        vals = [idx, str(sh.ship_date), sh.sh_no, sh.so_no, pname, sh.part_no or '', iname, qty, price, amt]
+        for ci, v in enumerate(vals, 1):
+            cell = ws.cell(row=r, column=ci, value=v)
+            cell.border = border
+            if ci == 1:
+                cell.alignment = center
+            elif ci in (8, 9, 10):
+                cell.alignment = right
+                if ci in (9, 10):
+                    cell.number_format = '#,##0'
+            else:
+                cell.alignment = Alignment(vertical="center")
+
+    tr = len(shipments) + 3
+    ws.merge_cells(f"A{tr}:G{tr}")
+    s = ws[f"A{tr}"]
+    s.value = "합  계"
+    s.font = total_font
+    s.fill = total_fill
+    s.alignment = center
+    s.border = border
+    for ci, v in [(8, total_qty), (9, ''), (10, total_amt)]:
+        cell = ws.cell(row=tr, column=ci, value=v)
+        cell.font = total_font
+        cell.fill = total_fill
+        cell.alignment = right
+        cell.border = border
+        if ci == 10:
+            cell.number_format = '#,##0'
+    ws.freeze_panes = "A3"
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f"{partner_label}_출하내역_{period_label}.xlsx"
+    encoded = url_quote(fname, safe='')
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
+    )
 
 
 @router.get("/shipments/{sh_no}/print", response_class=HTMLResponse)

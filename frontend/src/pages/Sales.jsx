@@ -1039,6 +1039,28 @@ export default function Sales() {
             </div>
           )}
           <div className="spacer"/>
+          {tab==='ship' && (
+            <button
+              className="btn btn-sm"
+              style={{color:'#166534',border:'1px solid #16a34a'}}
+              onClick={async () => {
+                const base = import.meta.env.VITE_API_BASE || 'http://localhost:8001'
+                const params = new URLSearchParams({ year: filterYear, month: filterMonth })
+                if (shipPartnerFilter) params.set('partner_id', shipPartnerFilter)
+                try {
+                  const res = await fetch(`${base}/sales/shipments/export?${params}`)
+                  if (!res.ok) throw new Error(await res.text())
+                  const blob = await res.blob()
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a'); a.href = url
+                  const cd = res.headers.get('content-disposition') || ''
+                  const fnMatch = cd.match(/filename\*=UTF-8''(.+)/)
+                  a.download = fnMatch ? decodeURIComponent(fnMatch[1]) : '출하내역.xlsx'
+                  a.click(); URL.revokeObjectURL(url)
+                } catch(e) { alert('Excel 생성 실패: ' + e.message) }
+              }}
+            >📥 Excel 다운로드</button>
+          )}
           <button className="btn btn-sm btn-outline" style={{borderColor:'#0f766e',color:'#0f766e'}} onClick={()=>setShowDirectShip(true)}>직접 출하</button>
           <button className="btn btn-sm btn-outline" style={{borderColor:'#7c3aed',color:'#7c3aed'}} onClick={()=>setShowHyundaiImport(true)}>현대 수주</button>
           <button className="btn btn-sm btn-outline" style={{borderColor:'#0891b2',color:'#0e7490'}} onClick={()=>setShowHyundaiShipImport(true)}>현대 출고</button>
