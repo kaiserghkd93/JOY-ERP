@@ -630,6 +630,66 @@ def bom_bulk_register(payload: dict, db: Session = Depends(get_db)):
             "err_detail": errors}
 
 
+@router.post("/delete-yuhan-nov-duplicates")
+def delete_yuhan_nov_duplicates(confirm: str):
+    """
+    유한 11월 중복 GR (GR-20261201-001~120) 완전 삭제.
+    GR-121~150은 올바른 최종본이므로 유지.
+    confirm="DELETE_YUHAN_DUP" 를 전달해야 실행됨.
+    """
+    if confirm != "DELETE_YUHAN_DUP":
+        raise HTTPException(400, "confirm='DELETE_YUHAN_DUP' 를 전달하세요")
+
+    gr_nos = [f"GR-20261201-{i:03d}" for i in range(1, 121)]  # 001 ~ 120
+
+    deleted: dict = {}
+    errors: dict = {}
+    sp_idx = [0]
+    conn = engine.connect()
+
+    def run(label: str, sql: str, params: dict = {}):
+        sp = f"sp{sp_idx[0]}"
+        sp_idx[0] += 1
+        try:
+            conn.execute(text(f"SAVEPOINT {sp}"))
+            r = conn.execute(text(sql), params)
+            deleted[label] = r.rowcount
+            conn.execute(text(f"RELEASE SAVEPOINT {sp}"))
+        except Exception as e:
+            errors[label] = str(e)
+            try:
+                conn.execute(text(f"ROLLBACK TO SAVEPOINT {sp}"))
+            except Exception:
+                pass
+
+    # 1. inspection 먼저 삭제 (FK)
+    run("inspection",
+        "DELETE FROM inspection WHERE gr_no = ANY(:grs)",
+        {"grs": gr_nos})
+
+    # 2. stock_ledger (입고 반영분)
+    run("stock_ledger",
+        "DELETE FROM stock_ledger WHERE ref_no = ANY(:grs)",
+        {"grs": gr_nos})
+
+    # 3. receipt
+    run("receipt",
+        "DELETE FROM receipt WHERE gr_no = ANY(:grs)",
+        {"grs": gr_nos})
+
+    try:
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "ok": len(errors) == 0,
+        "deleted": deleted,
+        "errors": errors,
+        "note": "GR-20261201-001~120 삭제 완료, GR-121~150 유지",
+    }
+
+
 @router.get("/bom-missing/midas")
 def bom_missing_midas(db: Session = Depends(get_db)):
     """마이더스 9-10월 매입 품목 중 BOM 미등록 목록"""
