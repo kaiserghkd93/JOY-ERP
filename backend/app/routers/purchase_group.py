@@ -210,6 +210,37 @@ def cancel_group(group_no: str, db: Session = Depends(get_db)):
     return g
 
 
+@router.post("/{group_no}/send-email")
+def resend_group_email(group_no: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """발주그룹 이메일 재발송 (admin only)"""
+    if user.role != "admin":
+        raise HTTPException(403, "관리자만 가능")
+    g = db.get(PurchaseOrderGroup, group_no)
+    if not g:
+        raise HTTPException(404, "발주그룹 없음")
+    partner = db.get(Partner, g.partner_id)
+    if not partner or not partner.email:
+        raise HTTPException(400, "거래처 이메일 없음")
+    lines_data = [
+        {"part_no": po.part_no, "part_name": po.item.name if po.item else po.part_no,
+         "qty": po.qty, "unit_price": po.unit_price, "due_date": po.due_date}
+        for po in g.lines
+    ]
+    ok = send_po_group_notification(
+        to_email=partner.email,
+        to_name=partner.name,
+        group_no=g.group_no,
+        partner_name=partner.name,
+        order_date=g.order_date,
+        due_date=g.due_date,
+        lines=lines_data,
+        note=g.note,
+    )
+    if not ok:
+        raise HTTPException(500, "이메일 발송 실패")
+    return {"group_no": group_no, "sent_to": partner.email}
+
+
 @router.get("/{group_no}/print", response_class=HTMLResponse)
 def print_group(group_no: str, db: Session = Depends(get_db)):
     """브라우저 프린트(PDF 저장) 용 발주서 HTML — 페이지마다 헤더 완전 반복"""
