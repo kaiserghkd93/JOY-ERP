@@ -71,7 +71,14 @@ export default function Exceptions() {
     }
   }
 
-  const summary = data?.summary || { critical: 0, warn: 0 }
+  // overdue_po 섹션은 구매 탭에서만 표시 — 경영관리 헤더 배지도 제외
+  const visibleItems = data
+    ? [...(data.safety_stock || []), ...(data.open_ncr || [])]
+    : []
+  const summary = {
+    critical: visibleItems.filter(i => i.severity === 'critical').length,
+    warn:     visibleItems.filter(i => i.severity === 'warn').length,
+  }
 
   return (
     <div style={{ padding: '20px 24px' }}>
@@ -131,35 +138,6 @@ export default function Exceptions() {
                       <td style={{ textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>
                         -{item.shortage.toLocaleString()}
                       </td>
-                      <td><Badge sev={item.severity} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </>
-            )}
-          />
-
-          {/* 납기 초과 발주 */}
-          <Section
-            title="납기 초과 발주"
-            icon="📋"
-            items={data.overdue_po || []}
-            emptyMsg="납기 초과 발주 없음"
-            renderRow={items => (
-              <>
-                <thead><tr>
-                  <th>발주번호</th><th>품번</th><th>품명</th><th>거래처</th>
-                  <th>납기일</th><th style={{ textAlign: 'right' }}>초과일수</th><th>심각도</th>
-                </tr></thead>
-                <tbody>
-                  {items.map(item => (
-                    <tr key={item.po_no}>
-                      <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{item.po_no}</td>
-                      <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{item.part_no}</td>
-                      <td style={{ fontWeight: 500 }}>{item.part_name}</td>
-                      <td>{item.partner}</td>
-                      <td style={{ color: '#b91c1c' }}>{item.due_date}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>+{item.days_overdue}일</td>
                       <td><Badge sev={item.severity} /></td>
                     </tr>
                   ))}

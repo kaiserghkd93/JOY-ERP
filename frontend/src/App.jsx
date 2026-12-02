@@ -129,8 +129,13 @@ function NowClock() {
 
 const API = import.meta.env.VITE_API_URL || ''
 
+const PURCHASE_PATHS = ['/purchase', '/receipt', '/mrp', '/monthly-purchase']
+
 function AlertBar() {
   const [alerts, setAlerts] = useState([])
+  const loc = useLocation()
+  const inPurchase = PURCHASE_PATHS.some(p => loc.pathname === p || loc.pathname.startsWith(p + '/'))
+
   useEffect(() => {
     fetch(`${API}/dashboard/alerts`)
       .then(r => r.ok ? r.json() : [])
@@ -138,7 +143,10 @@ function AlertBar() {
       .catch(() => {})
   }, [])
 
-  if (!alerts.length) return null
+  // overdue 알림은 구매 그룹에서만 표시
+  const visibleAlerts = alerts.filter(a => a.type !== 'overdue' || inPurchase)
+
+  if (!visibleAlerts.length) return null
 
   const flagClass = (type) => {
     if (type === 'overdue')     return 'alert-flag alert-flag-danger'
@@ -150,7 +158,7 @@ function AlertBar() {
   return (
     <div className="alert-bar">
       <span className="alert-bar-label">⚑ ALERT</span>
-      {alerts.map((a, i) => (
+      {visibleAlerts.map((a, i) => (
         <span key={i} className={flagClass(a.type)} title={a.doc_no}>
           {a.message}
         </span>
