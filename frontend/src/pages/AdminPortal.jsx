@@ -11,141 +11,120 @@ const STATUS_CLASS = { pending: 'badge badge-amber', confirmed: 'badge badge-gre
 function fmt(n) { return Number(n || 0).toLocaleString() }
 function fmtDate(s) { return s ? s.slice(0, 10) : '—' }
 
-// ── 납품 명세표 모달 (헤더 QR 1개) ─────────────────────────────────
+// ── 납품 명세표 모달 (SupplierPortal 형식 — 품목별 QR) ──────────────
 function DeliveryStatementModal({ receipts, partnerName, onClose }) {
-  const [headerQr, setHeaderQr] = useState('')
+  const [qrUrls, setQrUrls] = useState({})
 
   useEffect(() => {
-    // 명세표 전체 대표 QR 1개 — 첫 번째 GR 번호로 생성 (LOT 추적 페이지 링크)
-    const firstGr = receipts[0]?.gr_no || ''
-    if (!firstGr) return
-    const url = `${window.location.origin}/purchase/receipt/${firstGr}/track`
-    QRCode.toDataURL(url, { width: 180, margin: 1, errorCorrectionLevel: 'M' })
-      .then(setHeaderQr).catch(() => {})
+    const baseUrl = window.location.origin
+    receipts.forEach(r => {
+      const url = `${baseUrl}/api/portal/receipt/${r.gr_no}/view`
+      QRCode.toDataURL(url, { width: 160, margin: 1, errorCorrectionLevel: 'M' })
+        .then(dataUrl => setQrUrls(prev => ({ ...prev, [r.gr_no]: dataUrl })))
+        .catch(() => {})
+    })
   }, [receipts])
 
-  const handlePrint = () => {
-    const rows = receipts.map(r => `
-      <div style="border:1px solid #e2e8f0;border-radius:10px;padding:20px;margin-bottom:20px;page-break-inside:avoid;">
-        <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-          <span style="font-family:monospace;font-size:13px;font-weight:700;color:#1e40af;background:#eff6ff;padding:3px 10px;border-radius:6px;">📦 ${r.gr_no}</span>
-          <span style="font-family:monospace;font-size:12px;color:#6366f1;background:#eef2ff;padding:3px 10px;border-radius:6px;">🏷️ ${r.lot_no || '—'}</span>
-        </div>
-        <div style="font-weight:700;font-size:14px;">${r.item_name || r.part_no}</div>
-        <div style="font-size:12px;color:#64748b;">${r.part_no}</div>
-        <div style="margin-top:8px;font-size:13px;display:flex;gap:16px;flex-wrap:wrap;">
-          <span>수량 <strong>${fmt(r.qty)} ${r.item_unit || 'EA'}</strong></span>
-          <span>단가 <strong>${fmt(r.unit_price)}원</strong></span>
-          <span>금액 <strong style="color:#16a34a;">${fmt(r.amount)}원</strong></span>
-        </div>
-        <div style="font-size:12px;color:#94a3b8;margin-top:4px;">납품일: ${r.receipt_date}</div>
-      </div>
-    `).join('')
+  const totalAmount = receipts.reduce((s, r) => s + (r.amount || 0), 0)
 
-    const win = window.open('', '_blank')
-    win.document.write(`<!DOCTYPE html><html lang="ko"><head>
-      <meta charset="UTF-8">
-      <title>납품 명세표 — ${partnerName}</title>
-      <style>
-        body { font-family: 'Malgun Gothic', sans-serif; padding: 32px; max-width: 700px; margin: 0 auto; }
-        @media print { body { padding: 16px; } }
-      </style>
-    </head><body>
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:28px;">
-        <div>
-          <div style="font-size:22px;font-weight:800;color:#1e293b;">납 품 명 세 표</div>
-          <div style="font-size:14px;color:#64748b;margin-top:6px;">
-            협력사: <strong>${partnerName}</strong>&nbsp;&nbsp;|&nbsp;&nbsp;
-            발행일: <strong>${new Date().toLocaleDateString('ko-KR')}</strong>&nbsp;&nbsp;|&nbsp;&nbsp;
-            총 ${receipts.length}건
-          </div>
-        </div>
-        <div style="text-align:center;border:2px solid #cbd5e1;border-radius:8px;padding:8px 12px;min-width:110px;">
-          <div style="font-size:11px;color:#475569;font-weight:700;margin-bottom:4px;">인 수 확 인</div>
-          ${headerQr ? `<img src="${headerQr}" width="96" height="96" style="display:block;" />` : '<div style="width:96px;height:96px;background:#f8fafc;border-radius:4px;"></div>'}
-          <div style="font-size:9px;color:#94a3b8;margin-top:4px;">스캔 → LOT 추적</div>
-        </div>
+  const printStatement = () => {
+    const baseUrl = window.location.origin
+    const win = window.open('', '_blank', 'width=700,height=900')
+    const rows = receipts.map(r => `
+      <tr>
+        <td>${r.part_no}</td><td>${r.item_name || r.part_no}</td>
+        <td style="text-align:right">${fmt(r.qty)} ${r.item_unit || 'EA'}</td>
+        <td style="text-align:right">₩${fmt(r.unit_price)}</td>
+        <td style="text-align:right">₩${fmt(r.amount)}</td>
+        <td style="font-family:monospace;font-size:11px">${r.lot_no || '-'}</td>
+      </tr>`).join('')
+    const qrHtml = receipts.map(r =>
+      qrUrls[r.gr_no]
+        ? `<div style="text-align:center;margin:4px 8px;display:inline-block">
+             <img src="${qrUrls[r.gr_no]}" style="width:100px;height:100px"/>
+             <div style="font-size:9px;margin-top:3px">${r.gr_no}</div>
+             <div style="font-size:8px;color:#94a3b8">${baseUrl}/api/portal/receipt/${r.gr_no}/view</div>
+           </div>` : '').join('')
+    win.document.write(`<html><head><title>납품명세서</title>
+      <style>body{font-family:'Malgun Gothic',sans-serif;padding:30px;font-size:12px}
+      h2{text-align:center;font-size:16px;margin-bottom:16px}
+      table{width:100%;border-collapse:collapse;margin-bottom:16px}
+      th,td{border:1px solid #ccc;padding:6px 8px}
+      th{background:#f1f5f9;font-weight:700}.total{font-weight:700;text-align:right}
+      .info{display:flex;gap:24px;margin-bottom:16px;font-size:12px}
+      .info-box{flex:1;background:#f8fafc;padding:10px;border-radius:6px}
+      .qr-row{margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px}</style>
+      </head><body>
+      <h2>납품 명세서</h2>
+      <div class="info">
+        <div class="info-box"><strong>수신:</strong> (주)조이산업<br/><strong>발신:</strong> ${partnerName}</div>
+        <div class="info-box"><strong>납품일:</strong> ${receipts[0]?.receipt_date || '-'}<br/><strong>품목 수:</strong> ${receipts.length}건</div>
       </div>
-      ${rows}
-      <div style="margin-top:16px;text-align:right;font-size:12px;color:#94a3b8;">
-        ※ QR코드를 스캔하면 LOT 추적 및 입고 확인이 가능합니다.
-      </div>
-    </body></html>`)
+      <table><thead><tr><th>품번</th><th>품명</th><th style="text-align:right">수량</th><th style="text-align:right">단가</th><th style="text-align:right">금액</th><th>LOT</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="4" class="total">합계</td><td style="text-align:right;font-weight:700">₩${fmt(totalAmount)}</td><td></td></tr></tfoot></table>
+      <div class="qr-row"><strong>QR 코드 (스캔 → LOT 추적)</strong><br/>${qrHtml}</div>
+      <div style="margin-top:12px;font-size:10px;color:#888">※ 본 명세서는 수입검사 완료 후 입고 처리됩니다.</div>
+      </body></html>`)
     win.document.close()
-    setTimeout(() => win.print(), 400)
+    win.print()
   }
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
-      zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center',
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 12, padding: 28, width: '90%', maxWidth: 680,
-        maxHeight: '88vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
-      }}>
-        {/* 헤더: 제목 + 인수확인 QR */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>납품 명세표</div>
-            <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
-              협력사: <strong>{partnerName}</strong> | 총 {receipts.length}건
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button
-                onClick={handlePrint}
-                style={{
-                  padding: '8px 20px', background: '#1e40af', color: '#fff',
-                  border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13,
-                }}
-              >🖨️ 인쇄 / PDF</button>
-              <button onClick={onClose}
-                style={{ padding: '8px 16px', background: '#f1f5f9', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
-                닫기
-              </button>
-            </div>
-          </div>
-          {/* 인수확인 QR — 명세표 1장당 1개 */}
-          <div style={{
-            textAlign: 'center', border: '2px solid #cbd5e1', borderRadius: 8,
-            padding: '8px 12px', marginLeft: 20, flexShrink: 0,
-          }}>
-            <div style={{ fontSize: 11, color: '#475569', fontWeight: 700, marginBottom: 4 }}>인 수 확 인</div>
-            {headerQr
-              ? <img src={headerQr} width={100} height={100} style={{ display: 'block' }} />
-              : <div style={{ width: 100, height: 100, background: '#f8fafc', borderRadius: 4,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 11, color: '#94a3b8' }}>QR 생성중...</div>
-            }
-            <div style={{ fontSize: 9, color: '#94a3b8', marginTop: 4 }}>스캔 → 입고확인</div>
-          </div>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 680, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}>
+        {/* 헤더 */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#1d4ed8' }}>납품 명세서</div>
+          <span style={{ background: '#dcfce7', color: '#15803d', fontSize: 11, padding: '3px 10px', borderRadius: 20, fontWeight: 700 }}>협력사: {partnerName}</span>
         </div>
 
-        {/* 기존 카드 형식 (QR 없음) */}
-        {receipts.map(r => (
-          <div key={r.gr_no} style={{
-            border: '1px solid #e2e8f0', borderRadius: 10, padding: 18, marginBottom: 14,
-          }}>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <span style={{
-                fontFamily: 'monospace', fontSize: 13, fontWeight: 700, color: '#1e40af',
-                background: '#eff6ff', padding: '3px 10px', borderRadius: 6,
-              }}>📦 {r.gr_no}</span>
-              <span style={{
-                fontFamily: 'monospace', fontSize: 12, color: '#6366f1',
-                background: '#eef2ff', padding: '3px 10px', borderRadius: 6,
-              }}>🏷️ {r.lot_no || '—'}</span>
+        {/* 품목별 카드 (QR 포함) */}
+        {receipts.map((r, i) => (
+          <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', background: '#f8fafc', borderRadius: 8, padding: '12px 14px', marginBottom: 10, border: '1px solid #e2e8f0' }}>
+            <div style={{ flex: 1, fontSize: 12 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                <span style={{ fontFamily: 'monospace', fontSize: 11, background: '#dbeafe', color: '#1d4ed8', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>{r.gr_no}</span>
+                <span style={{ fontFamily: 'monospace', fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>LOT: {r.lot_no || '-'}</span>
+              </div>
+              <div><strong>품번:</strong> {r.part_no} &nbsp; <strong>품명:</strong> {r.item_name || r.part_no}</div>
+              <div style={{ marginTop: 2 }}>
+                <strong>수량:</strong> {fmt(r.qty)} {r.item_unit || 'EA'} &nbsp;
+                <strong>단가:</strong> ₩{fmt(r.unit_price)} &nbsp;
+                <strong>금액:</strong> <span style={{ color: '#1d4ed8', fontWeight: 700 }}>₩{fmt(r.amount)}</span>
+              </div>
+              <div style={{ marginTop: 2, color: '#64748b' }}><strong>납품일:</strong> {r.receipt_date}</div>
             </div>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>{r.item_name || r.part_no}</div>
-            <div style={{ fontSize: 12, color: '#64748b' }}>{r.part_no}</div>
-            <div style={{ marginTop: 8, fontSize: 13, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-              <span>수량 <strong>{fmt(r.qty)} {r.item_unit || 'EA'}</strong></span>
-              <span>단가 <strong>{fmt(r.unit_price)}원</strong></span>
-              <span>금액 <strong style={{ color: '#16a34a' }}>{fmt(r.amount)}원</strong></span>
+            <div style={{ textAlign: 'center', flexShrink: 0 }}>
+              {qrUrls[r.gr_no]
+                ? <img src={qrUrls[r.gr_no]} alt="QR" style={{ width: 80, height: 80 }} />
+                : <div style={{ width: 80, height: 80, background: '#e2e8f0', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#94a3b8' }}>QR 생성중...</div>
+              }
+              <div style={{ fontSize: 9, color: '#64748b', marginTop: 2 }}>스캔 → LOT 추적</div>
             </div>
-            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>납품일: {r.receipt_date}</div>
           </div>
         ))}
+
+        {/* 합계 */}
+        <div style={{ textAlign: 'right', fontSize: 13, fontWeight: 700, padding: '8px 14px', background: '#eff6ff', borderRadius: 6, marginBottom: 16 }}>
+          합계: ₩{totalAmount.toLocaleString()}
+        </div>
+
+        <div style={{ fontSize: 11, color: '#64748b', marginBottom: 16, padding: '8px 12px', background: '#fefce8', borderRadius: 6, border: '1px solid #fde68a' }}>
+          ※ QR 코드 스캔 시 입고번호·LOT번호·품번·수량·납품일 정보가 표시됩니다.<br/>
+          ※ 납품물에 명세서를 부착해 주세요. 수입검사 완료 후 입고 처리됩니다.
+        </div>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={printStatement}
+            style={{ flex: 2, background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 7, padding: '10px', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+            🖨️ 명세서 인쇄
+          </button>
+          <button onClick={onClose}
+            style={{ flex: 1, background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0', borderRadius: 7, padding: '10px', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+            닫기
+          </button>
+        </div>
       </div>
     </div>
   )

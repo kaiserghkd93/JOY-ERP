@@ -304,15 +304,20 @@ def deliver(body: DeliveryReq, user: User = Depends(get_current_user), db: Sessi
             if po.status not in [POStatus.open, POStatus.partial]:
                 raise HTTPException(400, f"{line.po_no}는 이미 완료되었거나 취소된 발주입니다")
             actual_part_no = po.part_no
-            unit_price = line.unit_price if line.unit_price else float(po.unit_price or 0)
+            _item_tmp = db.get(Item, actual_part_no)
+            po_price = float(po.unit_price or 0)
+            std_price = float(_item_tmp.std_buy_price or 0) if _item_tmp else 0
+            unit_price = line.unit_price if line.unit_price else (po_price if po_price > 0 else std_price)
         else:
             # 발주 없는 직접 추가 품목
             if not line.item_name:
                 raise HTTPException(400, "발주 없는 품목은 품목명을 입력해주세요")
             actual_part_no = line.part_no or line.item_name
-            unit_price = line.unit_price or 0
+            _item_tmp2 = db.get(Item, actual_part_no)
+            std_price2 = float(_item_tmp2.std_buy_price or 0) if _item_tmp2 else 0
+            unit_price = line.unit_price if line.unit_price else std_price2
             po = None
-            if not db.get(Item, actual_part_no):
+            if not _item_tmp2:
                 db.add(Item(
                     part_no=actual_part_no, name=line.item_name,
                     item_type="outsourced", unit=line.item_unit or "EA",
@@ -906,15 +911,20 @@ def admin_deliver(body: AdminDeliveryReq, user: User = Depends(require_admin), d
             if po.partner_id != body.partner_id:
                 raise HTTPException(403, f"{line.po_no}는 해당 협력사의 발주가 아닙니다")
             actual_part_no = po.part_no
-            unit_price = line.unit_price if line.unit_price else float(po.unit_price or 0)
+            _item_tmp = db.get(Item, actual_part_no)
+            po_price = float(po.unit_price or 0)
+            std_price = float(_item_tmp.std_buy_price or 0) if _item_tmp else 0
+            unit_price = line.unit_price if line.unit_price else (po_price if po_price > 0 else std_price)
         else:
             if not line.item_name:
                 raise HTTPException(400, "발주 없는 품목은 품목명을 입력해주세요")
             actual_part_no = line.part_no or line.item_name
-            unit_price = line.unit_price or 0
+            _item_tmp2 = db.get(Item, actual_part_no)
+            std_price2 = float(_item_tmp2.std_buy_price or 0) if _item_tmp2 else 0
+            unit_price = line.unit_price if line.unit_price else std_price2
             po = None
             # 직접입고 품번이 item 테이블에 없으면 service 품목으로 자동 생성
-            if not db.get(Item, actual_part_no):
+            if not _item_tmp2:
                 db.add(Item(
                     part_no=actual_part_no, name=line.item_name,
                     item_type="outsourced", unit=line.item_unit or "EA",
