@@ -813,8 +813,8 @@ def update_po_status(po_no: str, body: dict, db: Session = Depends(get_db), user
     if not po:
         raise HTTPException(404, "발주 없음")
     new_status = body.get("status")
-    if new_status not in ("open", "partial", "closed"):
-        raise HTTPException(400, "status 값: open | partial | closed")
+    if new_status not in ("open", "partial", "closed", "cancelled"):
+        raise HTTPException(400, "status 값: open | partial | closed | cancelled")
     po.status = new_status
     db.commit()
     return {"po_no": po_no, "status": po.status}

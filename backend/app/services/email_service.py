@@ -87,61 +87,60 @@ def send_po_group_notification(
         "감사합니다."
     )
 
+    # 인라인 스타일 상수 (이메일 클라이언트 CSS 클래스 미지원 대응)
+    S_WRAP  = 'max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #d0d5dd;font-family:Arial,sans-serif;'
+    S_TOP   = 'background:#1a5cb8;color:#ffffff;padding:12px 20px;font-size:13px;'
+    S_REC   = 'border:1px solid #c8d0dc;margin:20px 24px 16px;padding:18px 20px;text-align:center;'
+    S_TNAME = 'font-size:16px;font-weight:700;color:#111111;margin-bottom:6px;'
+    S_TSUB  = 'font-size:12px;color:#555555;'
+    S_SEC   = 'font-size:13px;font-weight:700;color:#111111;margin:0 24px 6px;padding-bottom:6px;border-bottom:2px solid #111111;'
+    S_TBL   = 'width:calc(100% - 48px);margin:0 24px 20px;border-collapse:collapse;font-size:12.5px;'
+    S_TD    = 'padding:8px 10px;border:1px solid #d0d5dd;vertical-align:top;'
+    S_LBL   = 'padding:8px 10px;border:1px solid #d0d5dd;vertical-align:top;background:#f4f6f8;font-weight:600;color:#333333;width:72px;text-align:center;white-space:nowrap;'
+    S_MSG   = 'padding:8px 10px;border:1px solid #d0d5dd;vertical-align:top;line-height:1.75;color:#333333;'
+    S_FOOT  = 'padding:10px 24px;background:#f8f9fa;border-top:1px solid #e0e0e0;font-size:10px;color:#999999;text-align:center;'
+
     html = f"""<!DOCTYPE html>
 <html>
-<head><meta charset="utf-8">
-<style>
-  body{{font-family:'맑은 고딕',Arial,sans-serif;background:#f0f2f5;margin:0;padding:20px;}}
-  .wrap{{max-width:600px;margin:0 auto;background:#fff;border:1px solid #d0d5dd;}}
-  .top-bar{{background:#1a5cb8;color:#fff;padding:12px 20px;font-size:13px;display:flex;justify-content:space-between;align-items:center;}}
-  .top-bar .date{{font-size:12px;opacity:.85;white-space:nowrap;margin-left:12px;}}
-  .recipient-box{{border:1px solid #c8d0dc;margin:20px 24px 16px;padding:18px 20px;text-align:center;}}
-  .recipient-box .name{{font-size:16px;font-weight:700;color:#111;margin-bottom:6px;}}
-  .recipient-box .sub{{font-size:12px;color:#555;}}
-  .section-title{{font-size:13px;font-weight:700;color:#111;margin:0 24px 6px;padding-bottom:6px;border-bottom:2px solid #111;}}
-  .info-table{{width:calc(100% - 48px);margin:0 24px 20px;border-collapse:collapse;font-size:12.5px;}}
-  .info-table td{{padding:8px 10px;border:1px solid #d0d5dd;vertical-align:top;}}
-  .info-table .lbl{{background:#f4f6f8;font-weight:600;color:#333;width:72px;text-align:center;white-space:nowrap;}}
-  .msg{{line-height:1.75;color:#333;}}
-  .footer{{padding:10px 24px;background:#f8f9fa;border-top:1px solid #e0e0e0;font-size:10px;color:#999;text-align:center;}}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="top-bar">
-    <span>㈜넥스젬 으로부터 구매발주서가 발송되었습니다. - {partner_name}</span>
-    <span class="date">{order_date}</span>
+<head><meta charset="utf-8"></head>
+<body style="font-family:Arial,sans-serif;background:#f0f2f5;margin:0;padding:20px;">
+<div style="{S_WRAP}">
+  <table width="100%" cellpadding="0" cellspacing="0" style="{S_TOP}">
+    <tr>
+      <td style="font-size:13px;color:#ffffff;">㈜넥스젬 으로부터 구매발주서가 발송되었습니다. - {partner_name}</td>
+      <td align="right" style="font-size:12px;color:#ffffff;white-space:nowrap;">{order_date}</td>
+    </tr>
+  </table>
+  <div style="{S_REC}">
+    <div style="{S_TNAME}">수신처 : {partner_name}</div>
+    <div style="{S_TSUB}">㈜넥스젬 으로부터 구매발주서가 발송되었습니다.</div>
   </div>
-  <div class="recipient-box">
-    <div class="name">수신처 : {partner_name}</div>
-    <div class="sub">㈜넥스젬 으로부터 구매발주서가 발송되었습니다.</div>
-  </div>
-  <div class="section-title">발신정보</div>
-  <table class="info-table">
+  <div style="{S_SEC}">발신정보</div>
+  <table style="{S_TBL}" cellpadding="0" cellspacing="0">
     <tr>
-      <td class="lbl">업 &nbsp;체 &nbsp;명</td>
-      <td>㈜넥스젬</td>
-      <td class="lbl">발 행 일 자</td>
-      <td>{order_date}</td>
+      <td style="{S_LBL}">업 &nbsp;체 &nbsp;명</td>
+      <td style="{S_TD}">㈜넥스젬</td>
+      <td style="{S_LBL}">발 행 일 자</td>
+      <td style="{S_TD}">{order_date}</td>
     </tr>
     <tr>
-      <td class="lbl">이 &nbsp;메 &nbsp;일</td>
-      <td>jhhwang@nexgem.co.kr</td>
-      <td class="lbl">연 &nbsp;락 &nbsp;처</td>
-      <td>043-212-3351</td>
+      <td style="{S_LBL}">이 &nbsp;메 &nbsp;일</td>
+      <td style="{S_TD}">jhhwang@nexgem.co.kr</td>
+      <td style="{S_LBL}">연 &nbsp;락 &nbsp;처</td>
+      <td style="{S_TD}">043-212-3351</td>
     </tr>
     <tr>
-      <td class="lbl">발 주 내 용</td>
-      <td colspan="3">{item_summary}</td>
+      <td style="{S_LBL}">발 주 내 용</td>
+      <td colspan="3" style="{S_TD}">{item_summary}</td>
     </tr>
     <tr>
-      <td class="lbl" style="vertical-align:top;padding-top:10px;">전 달 내 용</td>
-      <td colspan="3" class="msg">{delivery_msg}</td>
+      <td style="{S_LBL}">전 달 내 용</td>
+      <td colspan="3" style="{S_MSG}">{delivery_msg}</td>
     </tr>
   </table>
   {btn_html}
   <div style="height:24px;"></div>
-  <div class="footer">본 메일은 ㈜넥스젬 ERP 시스템에서 자동 발송되었습니다.</div>
+  <div style="{S_FOOT}">본 메일은 ㈜넥스젬 ERP 시스템에서 자동 발송되었습니다.</div>
 </div>
 </body>
 </html>"""
