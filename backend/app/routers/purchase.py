@@ -820,6 +820,28 @@ def update_po_status(po_no: str, body: dict, db: Session = Depends(get_db), user
     return {"po_no": po_no, "status": po.status}
 
 
+@router.patch("/receipts/{gr_no}/link-po")
+def link_gr_to_po(gr_no: str, body: dict, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """GR을 발주서에 연결 — po_no 없는 직접입고를 발주 기반으로 전환"""
+    r = db.get(Receipt, gr_no)
+    if not r:
+        raise HTTPException(404, f"입고 없음: {gr_no}")
+    po_no = body.get("po_no")
+    if not po_no:
+        raise HTTPException(400, "po_no 필요")
+    po = db.get(PurchaseOrder, po_no)
+    if not po:
+        raise HTTPException(404, f"발주 없음: {po_no}")
+    if po.part_no != r.part_no:
+        raise HTTPException(400, f"품번 불일치: PO={po.part_no}, GR={r.part_no}")
+    r.po_no = po_no
+    r.partner_id = po.partner_id
+    from app.services.purchase_service import _update_po_status
+    _update_po_status(db, po)
+    db.commit()
+    return {"gr_no": gr_no, "po_no": po_no, "po_status": po.status}
+
+
 @router.patch("/orders/{po_no}/due-date")
 def update_po_due_date(po_no: str, body: dict, db: Session = Depends(get_db)):
     """발주 라인 납기일 수정"""
