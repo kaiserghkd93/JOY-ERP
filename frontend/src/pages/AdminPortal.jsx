@@ -813,7 +813,7 @@ function DeliverAdminTab({ partners, onDone }) {
                         return next
                       })
                     }}
-                    items={allItems}
+                    items={allItems.filter(it => (it.unit_price || 0) > 0)}
                     placeholder="품목명 또는 품번 검색"
                   />
                 ) : (
