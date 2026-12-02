@@ -820,6 +820,21 @@ def update_po_status(po_no: str, body: dict, db: Session = Depends(get_db), user
     return {"po_no": po_no, "status": po.status}
 
 
+@router.delete("/orders/{po_no}")
+def delete_po(po_no: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """취소된 발주 완전 삭제 (admin only, cancelled 상태만 허용)"""
+    if user.role != "admin":
+        raise HTTPException(403, "관리자만 가능")
+    po = db.get(PurchaseOrder, po_no)
+    if not po:
+        raise HTTPException(404, "발주 없음")
+    if po.status != POStatus.cancelled:
+        raise HTTPException(400, "cancelled 상태인 발주만 삭제 가능")
+    db.delete(po)
+    db.commit()
+    return {"deleted": po_no}
+
+
 @router.patch("/receipts/{gr_no}/link-po")
 def link_gr_to_po(gr_no: str, body: dict, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     """GR을 발주서에 연결 — po_no 없는 직접입고를 발주 기반으로 전환"""
