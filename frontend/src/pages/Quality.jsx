@@ -1622,6 +1622,10 @@ export default function Quality() {
   const [showOqcModal, setShowOqcModal] = useState(false)
   const [oqcForm, setOqcForm] = useState(null)
   const [oqcEditTarget, setOqcEditTarget] = useState(null)
+  // 월별 입고현황
+  const [monthlyReceipts, setMonthlyReceipts] = useState([])
+  const [monthlyYM, setMonthlyYM] = useState(new Date().toISOString().slice(0,7))
+  const [monthlyLoading, setMonthlyLoading] = useState(false)
 
   const load = useCallback(() => {
     api.get('/quality/claims').then(r => setClaims(r.data)).catch(() => {})
@@ -1639,6 +1643,13 @@ export default function Quality() {
   useEffect(() => {
     api.get('/master/items').then(r => setItemMaster(Array.isArray(r.data) ? r.data : [])).catch(() => {})
   }, [])
+  useEffect(() => {
+    if (tab !== 'monthly') return
+    setMonthlyLoading(true)
+    api.get('/purchase/receipts?limit=5000').then(r => {
+      setMonthlyReceipts(Array.isArray(r.data) ? r.data : [])
+    }).catch(() => setMonthlyReceipts([])).finally(() => setMonthlyLoading(false))
+  }, [tab])
   // selectedInsp 신선도 유지: inspections 재로드 시 선택된 항목 자동 업데이트
   useEffect(() => {
     if (selectedInsp) {
@@ -1682,7 +1693,8 @@ export default function Quality() {
               ['claims','클레임 목록'], ['rates','외주처별 불량율'], ['loss','공정불량 로스'],
               ['spc','SPC 관리도'], ['cp','관리계획서'], ['pfmea','PFMEA'],
               ['calib','교정관리'], ['audit','내부감사'], ['ppap','PPAP'], ['msa','MSA'],
-              ['drawing','📐 도면조회'], ['procedures','📋 절차서'], ['forms','📄 서식 자료실'], ['report','보고서']
+              ['drawing','📐 도면조회'], ['procedures','📋 절차서'], ['forms','📄 서식 자료실'], ['report','보고서'],
+              ['monthly','📅 월별 입고현황']
             ].map(([v,l])=>(
               <button key={v} className={`qdate-btn${tab===v?' active':''}`} onClick={()=>setTab(v)}>{l}</button>
             ))}
@@ -1742,6 +1754,11 @@ export default function Quality() {
                       <span style={{ fontSize: 11, color: 'var(--text-sm)' }}>{insp.inspect_date}</span>
                       <span className={`badge ${APPR_BADGE[insp.approval_status || '작성중']}`} style={{ fontSize: 9 }}>{insp.approval_status || '작성중'}</span>
                     </div>
+                    {(insp.part_no || insp.part_name) && (
+                      <div style={{ fontSize: 10, color: '#6b7280', marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {[insp.part_no, insp.part_name].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -1818,6 +1835,9 @@ export default function Quality() {
                 {inspDetailTab === 'info' && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 48px' }}>
                     {[
+                      { label: '협력사', value: selectedInsp.partner_name || selectedInsp.partner_id || '—' },
+                      { label: '품번', value: selectedInsp.part_no || '—' },
+                      { label: '품명', value: selectedInsp.part_name || '—' },
                       { label: '입고번호', value: selectedInsp.gr_no },
                       { label: '검사일', value: selectedInsp.inspect_date },
                       { label: '로트 크기', value: selectedInsp.lot_size?.toLocaleString() || (selectedInsp.inspect_qty?.toLocaleString()) || '—' },
@@ -2550,6 +2570,97 @@ export default function Quality() {
       {tab === 'procedures' && <QualityProcedures />}
       {tab === 'forms' && <QualityFormsLibrary />}
       {tab === 'report' && <QualityReportPanel />}
+
+      {tab === 'monthly' && (() => {
+        const filtered = monthlyReceipts.filter(r => (r.receipt_date || '').slice(0,7) === monthlyYM)
+        const byPartner = {}
+        filtered.forEach(r => {
+          const key = r.partner_id || '—'
+          if (!byPartner[key]) byPartner[key] = { partner_id: key, count: 0, qty: 0, amount: 0 }
+          byPartner[key].count++
+          byPartner[key].qty += r.qty || 0
+          byPartner[key].amount += (r.qty || 0) * (r.unit_price || 0)
+        })
+        const partnerRows = Object.values(byPartner).sort((a,b) => b.amount - a.amount)
+        const totalAmt = filtered.reduce((s,r) => s + (r.qty||0)*(r.unit_price||0), 0)
+        return (
+          <div>
+            {/* 월 선택 헤더 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18, padding: '12px 0' }}>
+              <input type="month" value={monthlyYM} onChange={e => setMonthlyYM(e.target.value)}
+                style={{ padding: '6px 12px', border: '1px solid var(--border)', borderRadius: 4, fontSize: 14, fontWeight: 600 }} />
+              {monthlyLoading
+                ? <span style={{ fontSize: 12, color: 'var(--text-sm)' }}>로딩 중...</span>
+                : <span style={{ fontSize: 13, color: 'var(--text-sm)' }}>
+                    <b>{filtered.length}</b>건 · <b>{totalAmt.toLocaleString()}</b>원
+                  </span>
+              }
+            </div>
+
+            {/* 협력사별 집계 */}
+            <div style={{ marginBottom: 24 }}>
+              <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8, color: '#0d1f3c' }}>협력사별 집계</div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th>협력사</th><th style={{textAlign:'right'}}>입고건수</th>
+                    <th style={{textAlign:'right'}}>총수량</th><th style={{textAlign:'right'}}>총금액(원)</th>
+                  </tr></thead>
+                  <tbody>
+                    {partnerRows.length === 0 && <tr><td colSpan={4} className="empty">데이터 없음</td></tr>}
+                    {partnerRows.map(p => (
+                      <tr key={p.partner_id}>
+                        <td>{p.partner_id}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{p.count}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{p.qty.toLocaleString()}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}}>{p.amount.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                    {partnerRows.length > 0 && (
+                      <tr style={{fontWeight:700,background:'#f0f3f8'}}>
+                        <td>합계</td>
+                        <td style={{textAlign:'right'}}>{filtered.length}</td>
+                        <td style={{textAlign:'right'}}>{filtered.reduce((s,r)=>s+(r.qty||0),0).toLocaleString()}</td>
+                        <td style={{textAlign:'right'}}>{totalAmt.toLocaleString()}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 상세 입고 명세 */}
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8, color: '#0d1f3c' }}>입고 명세</div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th>입고일</th><th>GR번호</th><th>협력사</th><th>품번</th><th>품명</th>
+                    <th style={{textAlign:'right'}}>수량</th><th style={{textAlign:'right'}}>단가</th><th style={{textAlign:'right'}}>금액(원)</th>
+                    <th>상태</th>
+                  </tr></thead>
+                  <tbody>
+                    {filtered.length === 0 && <tr><td colSpan={9} className="empty">해당 월 입고 없음</td></tr>}
+                    {filtered.sort((a,b)=>a.receipt_date>b.receipt_date?1:-1).map(r => (
+                      <tr key={r.gr_no}>
+                        <td style={{fontSize:11}}>{r.receipt_date}</td>
+                        <td style={{fontFamily:'monospace',fontSize:11}}>{r.gr_no}</td>
+                        <td style={{fontSize:12}}>{r.partner_id}</td>
+                        <td style={{fontSize:11,color:'var(--text-sm)'}}>{r.part_no}</td>
+                        <td style={{fontSize:12,maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.part_name||r.item_name||'—'}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{(r.qty||0).toLocaleString()}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{(r.unit_price||0).toLocaleString()}</td>
+                        <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}}>{((r.qty||0)*(r.unit_price||0)).toLocaleString()}</td>
+                        <td><span className="badge badge-blue" style={{fontSize:10}}>{r.status||'—'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {showNcrModal && (
         <NcrCreateModal onClose={()=>setShowNcrModal(false)} onSaved={()=>{setShowNcrModal(false);load()}} />
