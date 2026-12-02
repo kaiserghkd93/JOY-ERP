@@ -721,6 +721,24 @@ def update_partner(partner_id: str, body: PartnerUpdate, db: Session = Depends(g
     return p
 
 
+@router.delete("/partners/{partner_id}")
+def delete_partner(partner_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    """거래처 삭제 (관리자 전용) — 거래 이력 있는 거래처는 삭제 불가"""
+    from app.models.sales import SalesOrder, Invoice
+    from app.models.purchase import PurchaseOrder
+    p = db.get(Partner, partner_id)
+    if not p:
+        raise HTTPException(404, "거래처 없음")
+    has_so = db.query(SalesOrder).filter(SalesOrder.partner_id == partner_id).first()
+    has_po = db.query(PurchaseOrder).filter(PurchaseOrder.partner_id == partner_id).first()
+    has_inv = db.query(Invoice).filter(Invoice.partner_id == partner_id).first()
+    if has_so or has_po or has_inv:
+        raise HTTPException(400, "거래 이력이 있는 거래처는 삭제할 수 없습니다 (비활성화 처리 권장)")
+    db.delete(p)
+    db.commit()
+    return {"ok": True, "deleted": partner_id}
+
+
 # ─────────────────────────────────────────────
 #  품번 전면 변경 마이그레이션
 # ─────────────────────────────────────────────
