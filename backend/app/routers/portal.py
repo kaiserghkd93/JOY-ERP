@@ -224,6 +224,7 @@ def my_items(user: User = Depends(get_current_user), db: Session = Depends(get_d
 @router.get("/all-items")
 def all_items(
     partner_id: str | None = None,
+    partner_only: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -237,18 +238,19 @@ def all_items(
             if po.unit_price:
                 price_map[po.part_no] = float(po.unit_price)
     partner_parts = set(price_map.keys())
-    return sorted(
-        [
-            {
-                "part_no": it.part_no,
-                "item_name": it.name,
-                "item_unit": it.unit or "EA",
-                "unit_price": price_map.get(it.part_no) or float(it.std_buy_price or 0),
-            }
-            for it in items
-        ],
-        key=lambda x: (0 if x["part_no"] in partner_parts else 1, x["item_name"])
-    )
+    result = []
+    for it in items:
+        # 협력사 선택 + partner_only=true 시 해당 업체 등록 품목만
+        if partner_only and effective_partner and it.part_no not in partner_parts:
+            continue
+        unit_price = price_map.get(it.part_no) or float(it.std_buy_price or 0)
+        result.append({
+            "part_no": it.part_no,
+            "item_name": it.name,
+            "item_unit": it.unit or "EA",
+            "unit_price": unit_price,
+        })
+    return sorted(result, key=lambda x: (0 if x["part_no"] in partner_parts else 1, x["item_name"]))
 
 
 # ── 납품명세서 발행 ──────────────────────────────────────────────

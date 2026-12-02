@@ -603,10 +603,10 @@ function DeliverAdminTab({ partners, onDone }) {
   const [showStatement, setShowStatement] = useState(false)
   const [err, setErr] = useState('')
 
-  // 전체 품목 목록 (관리자용, 협력사 선택 시 해당 업체 단가 우선)
+  // 전체 품목 목록 (관리자용, 협력사 선택 시 해당 업체 등록 품목만)
   useEffect(() => {
     const url = partnerId
-      ? `${API}/portal/all-items?partner_id=${encodeURIComponent(partnerId)}`
+      ? `${API}/portal/all-items?partner_id=${encodeURIComponent(partnerId)}&partner_only=true`
       : `${API}/portal/all-items`
     fetch(url, { headers: hdr() })
       .then(r => r.ok ? r.json() : [])
