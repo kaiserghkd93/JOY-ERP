@@ -210,6 +210,23 @@ def cancel_group(group_no: str, db: Session = Depends(get_db)):
     return g
 
 
+@router.delete("/{group_no}")
+def delete_group(group_no: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """취소된 발주그룹 완전 삭제 (admin only). 하위 PO도 모두 삭제."""
+    if user.role != "admin":
+        raise HTTPException(403, "관리자만 가능")
+    g = db.get(PurchaseOrderGroup, group_no)
+    if not g:
+        raise HTTPException(404, "발주그룹 없음")
+    if g.status != POGroupStatus.cancelled:
+        raise HTTPException(400, "cancelled 상태인 그룹만 삭제 가능")
+    for po in list(g.lines):
+        db.delete(po)
+    db.delete(g)
+    db.commit()
+    return {"deleted": group_no}
+
+
 @router.post("/{group_no}/send-email")
 def resend_group_email(group_no: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """발주그룹 이메일 재발송 (admin only)"""
