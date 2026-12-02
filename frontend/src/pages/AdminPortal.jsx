@@ -631,7 +631,8 @@ function DeliverAdminTab({ partners, onDone }) {
         if (po) {
           next[idx].part_no = po.part_no
           next[idx].item_name = po.item_name
-          next[idx].unit_price = String(po.unit_price)
+          const itemPrice = allItems.find(i => i.part_no === po.part_no)?.unit_price || 0
+          next[idx].unit_price = String(po.unit_price || itemPrice || '')
           next[idx].qty = String(po.remaining_qty)
           next[idx].direct = false
         }
