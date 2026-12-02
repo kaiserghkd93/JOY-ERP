@@ -96,20 +96,61 @@ def list_so(
 
 @router.get("/orders/{so_no}/invoice-print")
 def so_invoice_print(so_no: str, db: Session = Depends(get_db)):
-    """출하완료 수주의 가장 최근 발행된 거래명세서 PDF 출력 (리다이렉트)"""
+    """출하완료 수주의 거래명세서 출력 (리다이렉트)
+
+    우선순위:
+    1. 이 SO 출하 note에 연결된 거래명세서
+    2. 같은 거래처의 가장 최근 발행완료 명세서
+    3. 없으면 → 출하 내역으로 draft 자동 생성 후 리다이렉트
+    """
     from fastapi.responses import RedirectResponse
-    from app.models.sales import Invoice, InvoiceStatus
+    from app.models.sales import Invoice, InvoiceStatus, Shipment, ShipmentStatus, InvoiceLine
     so = db.get(SalesOrder, so_no)
     if not so:
         raise HTTPException(404, f"수주 없음: {so_no}")
-    # 같은 거래처의 발행완료 명세서 중 가장 최근 것
+
+    # 1. 이 SO의 출하 note에 거래명세서 번호가 있으면 직접 연결
+    shipments = (db.query(Shipment)
+                 .filter(Shipment.so_no == so_no, Shipment.status == ShipmentStatus.confirmed)
+                 .all())
+    for sh in shipments:
+        if sh.note and sh.note.startswith("거래명세서 "):
+            inv_no_ref = sh.note.replace("거래명세서 ", "").strip()
+            inv = db.get(Invoice, inv_no_ref)
+            if inv:
+                return RedirectResponse(url=f"/invoices/{inv.inv_no}/print")
+
+    # 2. 같은 거래처의 가장 최근 issued 명세서
     inv = (db.query(Invoice)
            .filter(Invoice.partner_id == so.partner_id, Invoice.status == InvoiceStatus.issued)
            .order_by(Invoice.issue_date.desc())
            .first())
-    if not inv:
-        raise HTTPException(404, "발행된 거래명세서가 없습니다. 먼저 거래명세서를 발행해주세요.")
-    return RedirectResponse(url=f"/invoices/{inv.inv_no}/print")
+    if inv:
+        return RedirectResponse(url=f"/invoices/{inv.inv_no}/print")
+
+    # 3. 발행된 명세서 없음 → 출하 내역으로 draft 자동 생성
+    if not shipments:
+        raise HTTPException(404, "출하 이력이 없습니다. 출하 처리 후 거래명세서를 발행해주세요.")
+
+    inv_no = next_doc_no(db, "INV", "invoice", "inv_no")
+    new_inv = Invoice(
+        inv_no=inv_no,
+        partner_id=so.partner_id,
+        issue_date=shipments[0].ship_date,
+        status=InvoiceStatus.draft,
+        note=f"수주 {so_no} 자동생성 (미발행 — 거래명세서 탭에서 발행하세요)",
+    )
+    db.add(new_inv)
+    db.flush()
+    for sh in shipments:
+        db.add(InvoiceLine(
+            inv_no=inv_no,
+            part_no=sh.part_no,
+            qty=sh.qty,
+            unit_price=sh.unit_price or 0,
+        ))
+    db.commit()
+    return RedirectResponse(url=f"/invoices/{inv_no}/print")
 
 
 @router.get("/orders/{so_no}/invoice-list")
