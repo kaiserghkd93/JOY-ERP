@@ -268,9 +268,28 @@ function PaymentForm({ initialPartnerId, partners, onDone }) {
           </label>
 
           {invoices.length > 0 && (
-            <label>
-              <div style={{ fontSize: 12, color: 'var(--text-xs)', marginBottom: 4 }}>연결 계산서 (선택)</div>
-              <select value={form.inv_no} onChange={e => set('inv_no', e.target.value)}
+            <div>
+              <div style={{ fontSize: 12, color: 'var(--text-xs)', marginBottom: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>연결 계산서 (선택)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const total = invoices.reduce((s, i) => s + i.outstanding, 0)
+                    set('inv_no', '')
+                    set('amount', Math.round(total))
+                  }}
+                  style={{
+                    padding: '2px 10px', fontSize: 11, fontWeight: 700,
+                    background: '#1e40af', color: '#fff',
+                    border: 'none', borderRadius: 5, cursor: 'pointer',
+                  }}
+                >전체 선택 ₩{fmt(Math.round(invoices.reduce((s, i) => s + i.outstanding, 0)))}</button>
+              </div>
+              <select value={form.inv_no} onChange={e => {
+                  const inv = invoices.find(i => i.inv_no === e.target.value)
+                  set('inv_no', e.target.value)
+                  if (inv) set('amount', Math.round(inv.outstanding))
+                }}
                 style={{ width: '100%', padding: '7px 10px', border: '1px solid var(--border)', borderRadius: 7, fontSize: 13 }}>
                 <option value="">계산서 선택 안 함</option>
                 {invoices.map(i => (
@@ -287,7 +306,7 @@ function PaymentForm({ initialPartnerId, partners, onDone }) {
                   <AgingBadge bucket={selInv.aging_bucket} />
                 </div>
               )}
-            </label>
+            </div>
           )}
 
           <label>
