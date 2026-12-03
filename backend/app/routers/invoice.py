@@ -11,6 +11,8 @@ from app.schemas.invoice import InvoiceCreate, InvoiceOut, InvoiceLineOut
 from app.services.doc_no import next_doc_no
 from app.services.ledger_service import post_ledger, get_avg_price, get_avg_price_bulk
 from app.models.ledger import LedgerType
+from app.routers.auth import require_admin
+from app.models.auth import User
 
 router = APIRouter(prefix="/invoices", tags=["거래명세서"])
 
@@ -218,6 +220,73 @@ def set_closing_type(inv_no: str, closing_type: str | None = None, db: Session =
     if not inv:
         raise HTTPException(404)
     inv.closing_type = closing_type
+    db.commit()
+    return _enrich(_load_inv(db, inv_no), db)
+
+
+@router.patch("/{inv_no}/force-update", response_model=InvoiceOut)
+def force_update_invoice(
+    inv_no: str,
+    body: InvoiceCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """발행완료 Invoice 강제 수정 (admin 전용) — 수량·단가 오류 정정용.
+    Invoice 라인 + 연결된 Shipment 수량/단가 + stock_ledger 역분개·재등록을 함께 처리."""
+    inv = db.get(Invoice, inv_no)
+    if not inv:
+        raise HTTPException(404, "Invoice 없음")
+    if inv.status == InvoiceStatus.cancelled:
+        raise HTTPException(400, "취소된 Invoice는 수정 불가")
+
+    # 1) 연결 Shipment 취소 + 역분개
+    shipments = db.query(Shipment).filter(
+        Shipment.note == f"거래명세서 {inv_no}",
+        Shipment.status == ShipmentStatus.confirmed,
+    ).all()
+    for sh in shipments:
+        avg = get_avg_price(db, sh.part_no)
+        post_ledger(db, sh.part_no, sh.ship_date, LedgerType.shipment,
+                    sh.qty, avg,
+                    ref_type="SH", ref_no=sh.sh_no,
+                    note=f"거래명세서 {inv_no} 강제수정 역분개")
+        sh.status = ShipmentStatus.cancelled
+
+    # 2) Invoice 라인 교체
+    for ln in list(inv.lines):
+        db.delete(ln)
+    db.flush()
+    inv.partner_id = body.partner_id
+    inv.issue_date  = body.issue_date
+    inv.note        = body.note
+
+    # 2) Invoice 라인 교체
+    for ln in list(inv.lines):
+        db.delete(ln)
+    db.flush()
+    inv.partner_id = body.partner_id
+    inv.issue_date  = body.issue_date
+    inv.note        = body.note
+
+    part_nos = [ln.part_no for ln in body.lines]
+    avg_map  = get_avg_price_bulk(db, part_nos)
+    sh_by_part = {sh.part_no: sh for sh in shipments}
+
+    for ln in body.lines:
+        db.add(InvoiceLine(inv_no=inv_no, part_no=ln.part_no, qty=ln.qty, unit_price=ln.unit_price))
+        sh = sh_by_part.get(ln.part_no)
+        if sh:
+            # 3) 기존 Shipment/SO 수량 수정 + 재고원장 재등록
+            sh.status     = ShipmentStatus.confirmed
+            sh.qty        = ln.qty
+            sh.unit_price = float(ln.unit_price)
+            so = db.get(SalesOrder, sh.so_no)
+            if so:
+                so.qty = ln.qty
+            post_ledger(db, ln.part_no, inv.issue_date, LedgerType.shipment, -ln.qty,
+                        avg_map.get(ln.part_no, 0.0),
+                        ref_type="SH", ref_no=sh.sh_no,
+                        note=f"거래명세서 {inv_no} 강제수정")
     db.commit()
     return _enrich(_load_inv(db, inv_no), db)
 
