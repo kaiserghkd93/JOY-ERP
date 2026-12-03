@@ -8,10 +8,17 @@ from sqlalchemy import text
 from app.database import get_db
 from app.models.sales import Invoice, InvoiceLine, InvoiceStatus
 from app.models.master import Partner
-from app.routers.auth import require_admin
-from app.models.auth import User
+from app.routers.auth import get_current_user
+from app.models.auth import User, UserRole
 
 router = APIRouter(prefix="/taxbill", tags=["taxbill"])
+
+TAXBILL_ROLES = {UserRole.admin, UserRole.accounting, UserRole.purchase}
+
+def require_taxbill_permission(user: User = Depends(get_current_user)) -> User:
+    if user.role not in TAXBILL_ROLES:
+        raise HTTPException(status_code=403, detail="세금계산서 발행 권한이 없습니다 (경리·구매·관리자)")
+    return user
 
 BOLTA_BASE = "https://xapi.bolta.io/v1"
 
@@ -44,7 +51,7 @@ def _bolta_headers() -> dict:
 async def issue_taxbill(
     inv_no: str,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(require_taxbill_permission),
 ):
     """Invoice → 볼타 전자세금계산서 정발행"""
     inv: Invoice = db.get(Invoice, inv_no)
