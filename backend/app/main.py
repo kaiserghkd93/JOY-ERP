@@ -8,6 +8,7 @@ from app.routers import master, purchase, ledger, sales, quality, production, da
 from app.routers import purchase_group, invoice, auto_order, import_ls, bom, reports, cost, mold, mes_sync
 from app.routers import auth, portal, admin_import, monthly_sales, monthly_purchase, sales_target
 from app.routers import material, mrp, cost_actual
+from app.routers import taxbill as taxbill_router
 from app.routers import kpi_target
 from app.routers import receivable as receivable_router
 from app.models.sales import Payment as _payment_model  # noqa: ensure payment table
@@ -293,6 +294,14 @@ with engine.connect() as _conn:
         # ── 이번 세션에서 추가된 컬럼 ──────────────────────────────────────
         "ALTER TABLE inspection ADD COLUMN IF NOT EXISTS insp_items TEXT",
         "ALTER TABLE oqc_inspection ADD COLUMN IF NOT EXISTS measurements TEXT",
+        # 세금계산서 볼타 연동
+        "ALTER TABLE invoice ADD COLUMN IF NOT EXISTS taxbill_issuance_key VARCHAR(100)",
+        "ALTER TABLE invoice ADD COLUMN IF NOT EXISTS taxbill_nts_no VARCHAR(100)",
+        "ALTER TABLE invoice ADD COLUMN IF NOT EXISTS taxbill_status VARCHAR(20)",
+        # 거래처 세금계산서용 추가 필드
+        "ALTER TABLE partner ADD COLUMN IF NOT EXISTS representative_name VARCHAR(100)",
+        "ALTER TABLE partner ADD COLUMN IF NOT EXISTS biz_type VARCHAR(100)",
+        "ALTER TABLE partner ADD COLUMN IF NOT EXISTS biz_item VARCHAR(100)",
     ]:
         try:
             _conn.execute(_text(_sql))
@@ -425,6 +434,7 @@ app.include_router(mes_floor_router.router)
 app.include_router(mes_monitor_router.router)
 app.include_router(hr_router.router)
 app.include_router(receivable_router.router)
+app.include_router(taxbill_router.router)
 
 
 @app.on_event("startup")
