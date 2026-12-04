@@ -2568,6 +2568,7 @@ export default function Quality() {
       {tab === 'report' && <QualityReportPanel />}
 
       {tab === 'monthly' && (() => {
+        const itemNameMap = Object.fromEntries(itemMaster.map(it => [it.part_no, it.name]))
         const filtered = monthlyReceipts.filter(r => (r.receipt_date || '').slice(0,7) === monthlyYM)
         const byPartner = {}
         filtered.forEach(r => {
@@ -2643,7 +2644,7 @@ export default function Quality() {
                         <td style={{fontFamily:'monospace',fontSize:11}}>{r.gr_no}</td>
                         <td style={{fontSize:12}}>{r.partner_id}</td>
                         <td style={{fontSize:11,color:'var(--text-sm)'}}>{r.part_no}</td>
-                        <td style={{fontSize:12,maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.part_name||r.item_name||'—'}</td>
+                        <td style={{fontSize:12,maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.part_name||r.item_name||itemNameMap[r.part_no]||'—'}</td>
                         <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{(r.qty||0).toLocaleString()}</td>
                         <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{(r.unit_price||0).toLocaleString()}</td>
                         <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}}>{((r.qty||0)*(r.unit_price||0)).toLocaleString()}</td>
