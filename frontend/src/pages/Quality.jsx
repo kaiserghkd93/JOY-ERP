@@ -2580,6 +2580,32 @@ export default function Quality() {
         })
         const partnerRows = Object.values(byPartner).sort((a,b) => b.amount - a.amount)
         const totalAmt = filtered.reduce((s,r) => s + (r.qty||0)*(r.unit_price||0), 0)
+        const exportMonthlyExcel = async () => {
+          const XLSX = await import('xlsx')
+          const wb = XLSX.utils.book_new()
+
+          // 시트1: 협력사별 집계
+          const sumHeader = [['협력사', '입고건수', '총수량', '총금액(원)']]
+          const sumRows = partnerRows.map(p => [p.partner_id, p.count, p.qty, p.amount])
+          sumRows.push(['합계', filtered.length, filtered.reduce((s,r)=>s+(r.qty||0),0), totalAmt])
+          const ws1 = XLSX.utils.aoa_to_sheet([...sumHeader, ...sumRows])
+          ws1['!cols'] = [{wch:20},{wch:10},{wch:12},{wch:14}]
+          XLSX.utils.book_append_sheet(wb, ws1, '협력사별집계')
+
+          // 시트2: 입고 명세
+          const detHeader = [['입고일','GR번호','협력사','품번','품명','수량','단가','금액(원)','상태']]
+          const detRows = [...filtered].sort((a,b)=>a.receipt_date>b.receipt_date?1:-1).map(r => [
+            r.receipt_date, r.gr_no, r.partner_id, r.part_no,
+            r.part_name||r.item_name||itemNameMap[r.part_no]||'',
+            r.qty||0, r.unit_price||0, (r.qty||0)*(r.unit_price||0), r.status||''
+          ])
+          const ws2 = XLSX.utils.aoa_to_sheet([...detHeader, ...detRows])
+          ws2['!cols'] = [{wch:12},{wch:20},{wch:16},{wch:16},{wch:30},{wch:10},{wch:10},{wch:14},{wch:10}]
+          XLSX.utils.book_append_sheet(wb, ws2, '입고명세')
+
+          XLSX.writeFile(wb, `월별입고현황_${monthlyYM}.xlsx`)
+        }
+
         return (
           <div>
             {/* 월 선택 헤더 */}
@@ -2592,6 +2618,10 @@ export default function Quality() {
                     <b>{filtered.length}</b>건 · <b>{totalAmt.toLocaleString()}</b>원
                   </span>
               }
+              <button className="btn btn-sm btn-outline" onClick={exportMonthlyExcel}
+                style={{ marginLeft: 'auto' }}>
+                📥 엑셀 다운로드
+              </button>
             </div>
 
             {/* 협력사별 집계 */}
