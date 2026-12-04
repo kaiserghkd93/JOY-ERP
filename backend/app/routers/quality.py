@@ -32,8 +32,7 @@ router = APIRouter(prefix="/quality", tags=["품질"])
 
 # ── 담당자 고정값 (회사 지정) ─────────────────────────────────────
 IQC_INSPECTOR  = "원현이"  # 검사원 / 작성
-IQC_APPROVER   = "신우성"  # 승인완료
-IQC_CONFIRMER  = "김필수"  # 최종확정
+IQC_APPROVER   = "신우성"  # 최종승인 (2단계 구조: 원현이 요청 → 신우성 최종승인)
 
 QUALITY_ROLES = {"admin", "quality", "quality_manager"}
 MANAGER_ROLES = {"admin", "quality_manager", "owner"}
@@ -167,6 +166,7 @@ def list_inspections(limit: int = 500, offset: int = 0, db: Session = Depends(ge
                i.inspector_id, i.requested_at, i.approver_id, i.approved_at,
                i.rejection_reason, i.confirmer_id, i.confirmed_at,
                i.standard_id, i.lot_size, i.sample_size, i.ac, i.re, i.inspect_type,
+               i.insp_items,
                r.part_no, it.name AS part_name, r.partner_id, p.name AS partner_name
         FROM inspection i
         LEFT JOIN receipt r ON r.gr_no = i.gr_no
@@ -306,17 +306,31 @@ class RejectBody(BaseModel):
 
 @router.post("/inspections/{insp_id}/approve")
 def approve_inspection(insp_id: int, db: Session = Depends(get_db), user: User = Depends(_require_manager)):
-    """품질책임자 → 승인"""
+    """신우성 최종승인 (원현이 요청 → 신우성 최종승인 2단계 구조)"""
     insp = _get_insp(insp_id, db)
     if insp.approval_status != ApprovalStatus.pending:
         raise HTTPException(400, "승인대기 상태가 아닙니다")
-    # admin/owner는 소규모 회사에서 겸직 허용
     if insp.inspector_id == user.username and user.role not in ("admin", "owner"):
         raise HTTPException(403, "본인이 요청한 검사결과는 직접 승인할 수 없습니다")
-    insp.approval_status = ApprovalStatus.approved
+    insp.approval_status = ApprovalStatus.confirmed  # 최종확정 = approve가 마지막 단계
     insp.approver_id = IQC_APPROVER
     insp.approved_at = datetime.now()
+    insp.confirmer_id = IQC_APPROVER   # 성적서 "승인" 란에 신우성
+    insp.confirmed_at = datetime.now()
     insp.rejection_reason = None
+
+    # 합격/부분합격 → 자동 입고 확정 (재고 반영)
+    from app.models.quality import InspectionResult, DisposalType
+    from app.models.purchase import Receipt, ReceiptStatus
+    from app.services.ledger_service import confirm_receipt as _confirm_receipt
+    if insp.result in (InspectionResult.pass_, InspectionResult.partial):
+        skip_disposals = {DisposalType.return_, DisposalType.scrap}
+        if insp.disposal not in skip_disposals:
+            insp.disposal = DisposalType.accepted
+            receipt = db.get(Receipt, insp.gr_no)
+            if receipt and receipt.status == ReceiptStatus.pending:
+                _confirm_receipt(db, insp.gr_no)
+
     db.commit()
     return {"ok": True, "status": insp.approval_status}
 
@@ -337,26 +351,23 @@ def reject_inspection(insp_id: int, body: RejectBody, db: Session = Depends(get_
 
 @router.post("/inspections/{insp_id}/confirm")
 def confirm_inspection(insp_id: int, db: Session = Depends(get_db), user: User = Depends(_require_manager)):
-    """최종 확정 (승인완료 상태에서만 가능)"""
+    """하위호환 — approve가 최종단계이므로 approved 상태도 처리"""
     insp = _get_insp(insp_id, db)
-    if insp.approval_status != ApprovalStatus.approved:
-        raise HTTPException(400, "승인완료 상태에서만 최종 확정할 수 있습니다")
-    # admin/owner/quality_manager는 소규모 회사에서 겸직 허용
-    if insp.inspector_id == user.username and user.role not in ("admin", "owner", "quality_manager"):
-        raise HTTPException(403, "본인이 등록한 검사결과는 직접 확정할 수 없습니다")
+    if insp.approval_status not in (ApprovalStatus.approved, ApprovalStatus.confirmed):
+        raise HTTPException(400, "승인완료 또는 최종확정 상태에서만 사용할 수 있습니다")
+    if insp.approval_status == ApprovalStatus.confirmed:
+        return {"ok": True, "status": insp.approval_status}  # 이미 완료
+    # approved → confirmed 처리 (레거시 경로)
     insp.approval_status = ApprovalStatus.confirmed
-    insp.confirmer_id = IQC_CONFIRMER
+    insp.confirmer_id = IQC_APPROVER
     insp.confirmed_at = datetime.now()
 
-    # 합격(전량 또는 부분합격 중 처리방법이 반품/폐기가 아닌 경우) → 자동 입고 확정
     from app.models.quality import InspectionResult, DisposalType
     from app.models.purchase import Receipt, ReceiptStatus
     from app.services.ledger_service import confirm_receipt as _confirm_receipt
     if insp.result in (InspectionResult.pass_, InspectionResult.partial):
-        # 반품/폐기가 아닌 경우에만 재고 반영 (보류/특채는 입고)
         skip_disposals = {DisposalType.return_, DisposalType.scrap}
         if insp.disposal not in skip_disposals:
-            # 처리방법을 "합격"으로 자동 변경
             insp.disposal = DisposalType.accepted
             receipt = db.get(Receipt, insp.gr_no)
             if receipt and receipt.status == ReceiptStatus.pending:

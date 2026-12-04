@@ -1981,9 +1981,8 @@ export default function Quality() {
                     <div style={{ marginBottom: 24 }}>
                       {[
                         { step: '작성중', icon: '✏️', done: true, info: selectedInsp.inspector_id ? `담당자: ${selectedInsp.inspector_id}` : '담당자 미지정' },
-                        { step: '승인대기', icon: '📤', done: ['승인대기','승인완료','최종확정'].includes(selectedInsp.approval_status), info: selectedInsp.requested_at?.slice(0,10) },
-                        { step: '승인완료', icon: '✅', done: ['승인완료','최종확정'].includes(selectedInsp.approval_status), info: selectedInsp.approver_id ? `승인자: ${selectedInsp.approver_id}` : null },
-                        { step: '최종확정', icon: '🔒', done: selectedInsp.approval_status === '최종확정', info: selectedInsp.confirmer_id ? `확정자: ${selectedInsp.confirmer_id}` : null },
+                        { step: '승인대기', icon: '📤', done: ['승인대기','최종확정'].includes(selectedInsp.approval_status), info: selectedInsp.requested_at?.slice(0,10) },
+                        { step: '최종승인', icon: '🔒', done: selectedInsp.approval_status === '최종확정', info: selectedInsp.approver_id ? `승인자: ${selectedInsp.approver_id}` : null },
                       ].map((s, i, arr) => (
                         <div key={s.step} style={{ display: 'flex', gap: 14, marginBottom: 8 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -2013,9 +2012,6 @@ export default function Quality() {
                         <button className="btn btn-success" onClick={() => approve(selectedInsp.id)}>✅ 승인</button>
                         <button className="btn btn-danger" onClick={() => setRejectTarget(selectedInsp.id)}>❌ 반려</button>
                       </>)}
-                      {isManager && selectedInsp.approval_status === '승인완료' && (
-                        <button className="btn btn-primary" onClick={() => confirm(selectedInsp.id)}>🔒 최종 확정</button>
-                      )}
                     </div>
                   </div>
                 )}

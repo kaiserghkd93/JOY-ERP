@@ -560,22 +560,23 @@ def monthly_closing(
     first_day = date(year, month, 1)
     last_day = date(year, month, monthrange(year, month)[1])
 
-    pos = db.query(PurchaseOrder).filter(
-        PurchaseOrder.due_date >= first_day,
-        PurchaseOrder.due_date <= last_day,
-        PurchaseOrder.status != POStatus.cancelled,
-    ).all()
-
     partner_map = {p.partner_id: p.name for p in db.query(Partner).all()}
     item_map    = {i.part_no: i.name for i in db.query(Item).all()}
 
-    po_nos = [po.po_no for po in pos]
-
-    # 입고량 — 한 번에
+    # 입고일 기준으로 해당 월 입고분 조회 (납기일 기준 → 입고일 기준으로 변경)
     receipt_rows = db.query(Receipt).filter(
-        Receipt.po_no.in_(po_nos),
+        Receipt.receipt_date >= first_day,
+        Receipt.receipt_date <= last_day,
         Receipt.status == ReceiptStatus.confirmed,
+        Receipt.po_no.isnot(None),
     ).all()
+
+    po_nos = list({r.po_no for r in receipt_rows if r.po_no})
+    pos = db.query(PurchaseOrder).filter(
+        PurchaseOrder.po_no.in_(po_nos),
+        PurchaseOrder.status != POStatus.cancelled,
+    ).all() if po_nos else []
+
     receipt_by_po: dict[str, list] = {}
     for r in receipt_rows:
         receipt_by_po.setdefault(r.po_no, []).append(r)
@@ -1552,22 +1553,24 @@ def closing_excel(
     partner_map = {p.partner_id: p.name for p in db.query(Partner).all()}
     item_map    = {i.part_no: i.name for i in db.query(Item).all()}
 
-    # ── 발주기반 데이터 수집 ──
-    pos = db.query(PurchaseOrder).filter(
-        PurchaseOrder.due_date >= first_day,
-        PurchaseOrder.due_date <= last_day,
-        PurchaseOrder.status != POStatus.cancelled,
+    # ── 발주기반 데이터 수집 (입고일 기준) ──
+    ex_receipts = db.query(Receipt).filter(
+        Receipt.receipt_date >= first_day,
+        Receipt.receipt_date <= last_day,
+        Receipt.status == ReceiptStatus.confirmed,
+        Receipt.po_no.isnot(None),
     ).all()
+
+    ex_po_nos = list({r.po_no for r in ex_receipts if r.po_no})
+    pos = db.query(PurchaseOrder).filter(
+        PurchaseOrder.po_no.in_(ex_po_nos),
+        PurchaseOrder.status != POStatus.cancelled,
+    ).all() if ex_po_nos else []
 
     po_partners: dict[str, dict] = {}
     po_lines: list[dict] = []
 
     if pos:
-        ex_po_nos = [po.po_no for po in pos]
-        ex_receipts = db.query(Receipt).filter(
-            Receipt.po_no.in_(ex_po_nos),
-            Receipt.status == ReceiptStatus.confirmed,
-        ).all()
         ex_recv_by_po: dict[str, list] = {}
         for r in ex_receipts:
             ex_recv_by_po.setdefault(r.po_no, []).append(r)
