@@ -1616,6 +1616,7 @@ export default function Quality() {
   const [editingInspector, setEditingInspector] = useState(null)
   const [selectedInsp, setSelectedInsp] = useState(null)
   const [inspDetailTab, setInspDetailTab] = useState('info')
+  const [inspListFilter, setInspListFilter] = useState('전체')
   // OQC
   const [oqcList, setOqcList] = useState([])
   const [oqcPending, setOqcPending] = useState([])
@@ -1729,9 +1730,42 @@ export default function Quality() {
               <span style={{ fontWeight: 700, fontSize: 12 }}>입고검사 목록</span>
               <span style={{ fontSize: 11, color: 'var(--text-sm)' }}>{inspections.length}건</span>
             </div>
-            <div style={{ maxHeight: 600, overflowY: 'auto' }}>
-              {inspections.length === 0 && <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-sm)', fontSize: 12 }}>검사결과 없음</div>}
-              {inspections.map(insp => {
+            {/* 전체 / 대기 탭 */}
+            {(() => {
+              const pendingCount = inspections.filter(i =>
+                i.result === '검사대기' ||
+                !i.approval_status || i.approval_status === '작성중' || i.approval_status === '승인대기'
+              ).length
+              return (
+                <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', background: '#f8fafc' }}>
+                  {[['전체', inspections.length, null], ['대기', pendingCount, '#f97316']].map(([label, cnt, color]) => (
+                    <button key={label} onClick={() => setInspListFilter(label)} style={{
+                      flex: 1, padding: '7px 0', fontSize: 11, fontWeight: inspListFilter === label ? 700 : 400,
+                      border: 'none', borderBottom: inspListFilter === label ? '2px solid #0d1f3c' : '2px solid transparent',
+                      background: 'transparent', cursor: 'pointer',
+                      color: inspListFilter === label ? '#0d1f3c' : 'var(--text-sm)',
+                    }}>
+                      {label}
+                      <span style={{
+                        marginLeft: 5, background: color || (inspListFilter === label ? '#0d1f3c' : '#e5e7eb'),
+                        color: color ? '#fff' : (inspListFilter === label ? '#fff' : '#374151'),
+                        borderRadius: 10, padding: '1px 6px', fontSize: 10, fontWeight: 700,
+                      }}>{cnt}</span>
+                    </button>
+                  ))}
+                </div>
+              )
+            })()}
+            <div style={{ maxHeight: 560, overflowY: 'auto' }}>
+              {(() => {
+                const list = inspListFilter === '대기'
+                  ? inspections.filter(i =>
+                      i.result === '검사대기' ||
+                      !i.approval_status || i.approval_status === '작성중' || i.approval_status === '승인대기'
+                    )
+                  : inspections
+                if (list.length === 0) return <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-sm)', fontSize: 12 }}>{inspListFilter === '대기' ? '대기 항목 없음 ✓' : '검사결과 없음'}</div>
+                return list.map(insp => {
                 const isPending = insp.result === '검사대기'
                 const isSel = selectedInsp?.id === insp.id
                 return (
@@ -1761,7 +1795,8 @@ export default function Quality() {
                     )}
                   </div>
                 )
-              })}
+              })
+              })()}
             </div>
           </div>
 
