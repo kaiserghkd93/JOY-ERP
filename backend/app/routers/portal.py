@@ -1,6 +1,7 @@
 """외주처 포털 — 업체가 접속해서 발주 확인 + 납품명세서 발행"""
 from datetime import date as date_type
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
@@ -41,7 +42,7 @@ def my_orders(user: User = Depends(get_current_user), db: Session = Depends(get_
             PurchaseOrder.partner_id == partner_id,
             PurchaseOrder.status.in_([POStatus.open, POStatus.partial]),
             PurchaseOrder.due_date >= cutoff,
-            PurchaseOrder.po_type == "outsource",
+            or_(PurchaseOrder.po_type == "outsource", PurchaseOrder.po_type.is_(None)),
         )
         .order_by(PurchaseOrder.due_date)
         .all()
@@ -109,7 +110,7 @@ def my_completed_orders(
         .join(confirmed_receipt_dates, PurchaseOrder.po_no == confirmed_receipt_dates.c.po_no)
         .filter(
             PurchaseOrder.partner_id == partner_id,
-            PurchaseOrder.po_type == "outsource",
+            or_(PurchaseOrder.po_type == "outsource", PurchaseOrder.po_type.is_(None)),
         )
     )
     if year:
