@@ -277,6 +277,101 @@ function DeliveryStatementModal({ receipts, partnerName, onClose }) {
   )
 }
 
+/* ── 발주 카드 검색 피커 ─────────────────────────────────── */
+function OrderPicker({ orders, value, onChange }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const sel = orders.find(o => o.po_no === value)
+
+  const filtered = orders.filter(o => {
+    if (!q) return true
+    const s = q.toLowerCase()
+    return (o.item_name||'').toLowerCase().includes(s)
+      || (o.part_name||'').toLowerCase().includes(s)
+      || (o.part_no||'').toLowerCase().includes(s)
+      || (o.po_no||'').toLowerCase().includes(s)
+  })
+
+  return (
+    <div style={{ position: 'relative' }}>
+      {/* 선택된 항목 표시 or 검색 input */}
+      {sel && !open ? (
+        <div
+          onClick={() => setOpen(true)}
+          style={{ background: '#eff6ff', border: '1px solid #3b82f6', borderRadius: 8, padding: '8px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>{sel.part_name || sel.item_name}</div>
+            <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
+              <span style={{ fontFamily: 'monospace', background: '#dbeafe', padding: '1px 5px', borderRadius: 3, marginRight: 6 }}>{sel.part_no}</span>
+              {sel.po_no} · 납기 {sel.due_date || '—'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ color: '#dc2626', fontWeight: 700, fontSize: 14 }}>{(sel.remaining_qty||0).toLocaleString()}</div>
+            <div style={{ fontSize: 10, color: '#94a3b8' }}>발주잔량 EA</div>
+          </div>
+        </div>
+      ) : (
+        <input
+          autoFocus={open}
+          className="form-control"
+          placeholder="품목명 또는 발주번호 검색"
+          value={q}
+          onChange={e => { setQ(e.target.value); setOpen(true) }}
+          onFocus={() => setOpen(true)}
+          style={{ fontSize: 12 }}
+        />
+      )}
+
+      {/* 드롭다운 목록 */}
+      {open && (
+        <>
+          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 10 }} />
+          <div style={{ position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.12)', maxHeight: 320, overflowY: 'auto', marginTop: 2 }}>
+            {q && (
+              <div
+                onClick={() => { onChange(''); setQ(''); setOpen(false) }}
+                style={{ padding: '8px 12px', fontSize: 11, color: '#94a3b8', cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}
+              >
+                — 발주 선택 안함
+              </div>
+            )}
+            {filtered.length === 0 && (
+              <div style={{ padding: 20, textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>검색 결과 없음</div>
+            )}
+            {filtered.map(o => (
+              <div
+                key={o.po_no}
+                onClick={() => { onChange(o.po_no); setQ(''); setOpen(false) }}
+                style={{
+                  padding: '10px 14px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9',
+                  background: value === o.po_no ? '#eff6ff' : 'transparent',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
+                onMouseLeave={e => e.currentTarget.style.background = value === o.po_no ? '#eff6ff' : 'transparent'}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{o.part_name || o.item_name}</div>
+                  <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                    <span style={{ fontFamily: 'monospace', background: '#f1f5f9', padding: '1px 5px', borderRadius: 3, marginRight: 6 }}>{o.part_no}</span>
+                    {o.po_no} · 납기 {o.due_date || '—'}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 12 }}>
+                  <div style={{ color: '#dc2626', fontWeight: 700, fontSize: 13 }}>{(o.remaining_qty||0).toLocaleString()}</div>
+                  <div style={{ fontSize: 10, color: '#94a3b8' }}>발주잔량 EA</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 /* ── 납품 등록 ──────────────────────────────────────────── */
 function DeliverTab() {
   const today = () => new Date().toISOString().slice(0, 10)
@@ -386,17 +481,7 @@ function DeliverTab() {
                 {!line.direct ? (
                   <div style={{ marginBottom: 8 }}>
                     <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 3 }}>발주 선택</label>
-                    <select className="form-control" value={line.po_no} onChange={e => selectPo(i, e.target.value)} style={{ fontSize: 12 }}>
-                      <option value="">— 발주번호 선택 —</option>
-                      {orders.map(o => (
-                        <option key={o.po_no} value={o.po_no}>{o.po_no} · {o.item_name} (잔: {o.remaining_qty}개)</option>
-                      ))}
-                    </select>
-                    {selOrd && (
-                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
-                        {selOrd.part_no} | 단가: ₩{(selOrd.unit_price||0).toLocaleString()}
-                      </div>
-                    )}
+                    <OrderPicker orders={orders} value={line.po_no} onChange={v => selectPo(i, v)} />
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
