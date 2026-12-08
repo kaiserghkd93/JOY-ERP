@@ -39,6 +39,7 @@ const LotTrace        = lazy(() => import('./pages/LotTrace'))
 const SupplierPortal  = lazy(() => import('./pages/SupplierPortal'))
 const AdminPortal     = lazy(() => import('./pages/AdminPortal'))
 const Receivable      = lazy(() => import('./pages/Receivable'))
+const Project         = lazy(() => import('./pages/Project'))
 
 // GNB: 대분류 / LNB: 소분류
 const allMenus = [
@@ -89,6 +90,9 @@ const allMenus = [
   ]},
   { id: 'mold', label: '금형', items: [
     { to: '/mold', label: '금형 수주관리' },
+  ]},
+  { id: 'project', label: '프로젝트', items: [
+    { to: '/project', label: '프로젝트 관리 (PS)' },
   ]},
   { id: 'management', label: '경영관리', items: [
     { to: '/management', label: '경영 코크핏' },
@@ -380,6 +384,9 @@ export default function App() {
             } />
             <Route path="/receivable" element={
               <ProtectedRoute path="/receivable"><Receivable /></ProtectedRoute>
+            } />
+            <Route path="/project" element={
+              <ProtectedRoute path="/project"><Project /></ProtectedRoute>
             } />
           </Routes>
         </Suspense>

@@ -9,6 +9,8 @@ from app.routers import purchase_group, invoice, auto_order, import_ls, bom, rep
 from app.routers import auth, portal, admin_import, monthly_sales, monthly_purchase, sales_target
 from app.routers import material, mrp, cost_actual
 from app.routers import taxbill as taxbill_router
+from app.routers import project as project_router
+from app.models import project as _project_models  # noqa: ensure project tables
 from app.routers import kpi_target
 from app.routers import receivable as receivable_router
 from app.models.sales import Payment as _payment_model  # noqa: ensure payment table
@@ -435,6 +437,7 @@ app.include_router(mes_monitor_router.router)
 app.include_router(hr_router.router)
 app.include_router(receivable_router.router)
 app.include_router(taxbill_router.router)
+app.include_router(project_router.router)
 
 
 @app.on_event("startup")
