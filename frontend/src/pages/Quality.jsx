@@ -2882,10 +2882,10 @@ function OqcTab({ oqcList, oqcPending, onRefresh, showOqcModal, setShowOqcModal,
     const shotHeaders = Array.from({length:shotCols},(_,i)=>`<th style="width:60px">측정${i+1}</th>`).join('')
     const dimRows = dimItems.map((d,i) => {
       const shots = Array.from({length:shotCols},(_,ci)=>(d.shots||[])[ci]||'')
-      const jCell = d.result==='합격'
-        ? `<td style="text-align:center;color:#16a34a;font-weight:900">○</td>`
-        : d.result==='불합격'
-        ? `<td style="text-align:center;color:#dc2626;font-weight:900">×</td>`
+      const jCell = d.result==='AC'||d.result==='합격'
+        ? `<td style="text-align:center;color:#16a34a;font-weight:900">AC</td>`
+        : d.result==='RE'||d.result==='불합격'
+        ? `<td style="text-align:center;color:#dc2626;font-weight:900">RE</td>`
         : `<td></td>`
       return `<tr style="height:26px"><td style="text-align:center;color:#666">${i+1}</td><td>${d.name||''}</td><td style="text-align:center;font-family:monospace">${d.spec||''}</td>${shots.map(s=>`<td style="text-align:center;font-family:monospace">${s}</td>`).join('')}${jCell}</tr>`
     }).join('')
@@ -3117,11 +3117,18 @@ function OqcTab({ oqcList, oqcPending, onRefresh, showOqcModal, setShowOqcModal,
 function OqcModal({ form, setForm, editTarget, onClose, onSaved }) {
   const set = (k,v) => setForm(f=>({...f,[k]:v}))
 
+  const DEFAULT_DIMS = [
+    { name:'외관 검사', spec:'스크래치/크랙/변형/이물 없음', shots:['','',''], result:'' },
+    { name:'버 (Burr)', spec:'버 없음 (육안)', shots:['','',''], result:'' },
+    { name:'게이트/파팅라인', spec:'처리 양호 (육안)', shots:['','',''], result:'' },
+    { name:'치수 검사', spec:'도면 기준 ±0.2', shots:['','',''], result:'' },
+    { name:'조립성 확인', spec:'조립 양호', shots:['','',''], result:'' },
+  ]
   const initDims = () => {
     if (form.measurements) {
       try { const d = JSON.parse(form.measurements); if (Array.isArray(d) && d.length > 0) return d } catch(e) {}
     }
-    return Array.from({length:5},()=>({name:'',spec:'',shots:['','',''],result:''}))
+    return DEFAULT_DIMS.map(d=>({...d, shots:[...d.shots]}))
   }
   const [dims, setDims] = React.useState(initDims)
   const setDimField = (ri, field, val) => setDims(ds=>ds.map((d,i)=>i===ri?{...d,[field]:val}:d))
@@ -3140,7 +3147,7 @@ function OqcModal({ form, setForm, editTarget, onClose, onSaved }) {
   }
 
   const INP = {border:'1px solid var(--border)',borderRadius:4,padding:'3px 6px',fontSize:11,width:'100%',background:'var(--bg)',color:'var(--text)'}
-  const rColor = r => r==='합격'?'#16a34a':r==='불합격'?'#dc2626':'var(--text-sm)'
+  const rColor = r => r==='AC'?'#16a34a':r==='RE'?'#dc2626':'var(--text-sm)'
 
   return (
     <div className="modal-overlay">
@@ -3234,8 +3241,8 @@ function OqcModal({ form, setForm, editTarget, onClose, onSaved }) {
                   <td style={{border:'1px solid var(--border)',padding:'2px 4px'}}>
                     <select style={{...INP,fontWeight:700,color:rColor(d.result)}} value={d.result} onChange={e=>setDimField(ri,'result',e.target.value)}>
                       <option value=""></option>
-                      <option value="합격">합격</option>
-                      <option value="불합격">불합격</option>
+                      <option value="AC">AC</option>
+                      <option value="RE">RE</option>
                     </select>
                   </td>
                 </tr>
