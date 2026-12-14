@@ -327,28 +327,37 @@ def import_hyundai_shipment(
     if not partner:
         raise HTTPException(404, f"거래처 없음: {partner_id}")
 
-    content = file.file.read()
-    wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
-    ws = wb.active
+    try:
+        content = file.file.read()
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        ws = wb.active
+    except Exception as e:
+        raise HTTPException(400, f"엑셀 파일 읽기 실패: {e}")
 
     stats = {"items_created": 0, "rows_ok": 0, "rows_skip": 0, "invoices": [], "errors": []}
 
     all_rows = list(ws.iter_rows(min_row=1, values_only=True))
-    # 첫 행 F열(입고수량)이 숫자가 아니면 헤더
-    first_data_row = 1 if all_rows and not isinstance(all_rows[0][5], (int, float)) else 0
+    if not all_rows:
+        raise HTTPException(400, "엑셀 파일이 비어 있습니다")
+
+    # 첫 행 F열(index 5) 입고수량이 숫자가 아니면 헤더로 판단
+    try:
+        first_data_row = 1 if len(all_rows[0]) <= 5 or not isinstance(all_rows[0][5], (int, float)) else 0
+    except Exception:
+        first_data_row = 1
 
     groups: dict[str, list[dict]] = {}
 
     for row_idx, row in enumerate(all_rows[first_data_row:], start=first_data_row + 1):
-        if not row[0]:
+        if not row or not row[0]:
             stats["rows_skip"] += 1
             continue
         try:
             part_no    = str(row[0]).strip()
-            part_name  = str(row[2]).strip() if row[2] else ""
-            unit_price = _safe_float(row[4])
-            qty        = _safe_int(row[5])
-            ship_date  = _parse_date(row[8])
+            part_name  = str(row[2]).strip() if len(row) > 2 and row[2] else ""
+            unit_price = _safe_float(row[4]) if len(row) > 4 else 0.0
+            qty        = _safe_int(row[5]) if len(row) > 5 else 0
+            ship_date  = _parse_date(row[8]) if len(row) > 8 else None
 
             if qty <= 0:
                 stats["rows_skip"] += 1
