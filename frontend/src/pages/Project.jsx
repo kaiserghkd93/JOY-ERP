@@ -550,6 +550,93 @@ function ProjectDetail({ project, partners, onClose, onRefresh }) {
   )
 }
 
+// ── Gantt 차트 ────────────────────────────────────────────────────────
+function GanttChart({ projects }) {
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!projects.length) return
+    setLoading(true)
+    Promise.all(
+      projects.filter(p => p.start_date && p.end_date).map(p =>
+        api.get(`/project/${p.id}/tasks`).then(r =>
+          r.data.map(t => ({ ...t, project_name: p.name, project_id: p.id, project_color: p._color }))
+        ).catch(() => [])
+      )
+    ).then(nested => setTasks(nested.flat())).finally(() => setLoading(false))
+  }, [projects])
+
+  if (loading) return <div className="erp-panel" style={{ textAlign:'center', padding:40 }}>로딩 중…</div>
+
+  const allItems = [
+    ...projects.filter(p => p.start_date && p.end_date).map(p => ({ id:`p-${p.id}`, label: p.name, start: p.start_date, end: p.end_date, type: 'project', status: p.status })),
+    ...tasks.filter(t => t.start_date && t.end_date).map(t => ({ id:`t-${t.id}`, label: `  ↳ ${t.title}`, start: t.start_date, end: t.end_date, type: 'task', status: t.status, assignee: t.assignee, project_name: t.project_name }))
+  ]
+
+  if (allItems.length === 0) return (
+    <div className="erp-panel" style={{ textAlign:'center', padding:60, color:'var(--text-sm)' }}>
+      날짜가 등록된 프로젝트/태스크가 없습니다
+    </div>
+  )
+
+  const minDate = new Date(Math.min(...allItems.map(i => new Date(i.start))))
+  const maxDate = new Date(Math.max(...allItems.map(i => new Date(i.end))))
+  const totalDays = Math.max((maxDate - minDate) / 86400000, 1)
+  const today = new Date()
+  const todayPct = Math.min(100, Math.max(0, (today - minDate) / 86400000 / totalDays * 100))
+
+  const COLOR = {
+    'project': { '계획':'#6366f1', '진행':'#3b82f6', '완료':'#22c55e', '보류':'#f59e0b', default:'#6366f1' },
+    'task':    { '대기':'#9ca3af', '진행중':'#60a5fa', '완료':'#4ade80', default:'#60a5fa' },
+  }
+  const getColor = (type, status) => COLOR[type]?.[status] || COLOR[type]?.default || '#94a3b8'
+
+  const fmtDate = d => d ? new Date(d).toLocaleDateString('ko-KR', { month:'short', day:'numeric' }) : '?'
+
+  return (
+    <div className="erp-panel" style={{ overflowX:'auto' }}>
+      <div style={{ marginBottom: 12, display:'flex', gap:16, fontSize:11, color:'var(--text-sm)', flexWrap:'wrap' }}>
+        <span>■ <span style={{color:'#6366f1'}}>프로젝트</span></span>
+        {['계획','진행','완료','보류'].map(s => <span key={s}>■ <span style={{color:COLOR.project[s]}}>{s}</span></span>)}
+        <span style={{marginLeft:'auto', fontSize:10}}>기간: {fmtDate(minDate.toISOString().slice(0,10))} ~ {fmtDate(maxDate.toISOString().slice(0,10))}</span>
+      </div>
+      <div style={{ minWidth: 600 }}>
+        {/* 오늘 선 */}
+        <div style={{ position:'relative', height: allItems.length * 32 + 10 }}>
+          <div style={{ position:'absolute', left:`${todayPct}%`, top:0, bottom:0, width:1, background:'#dc2626', zIndex:10, opacity:0.7 }}>
+            <span style={{ position:'absolute', top:-18, transform:'translateX(-50%)', fontSize:10, color:'#dc2626', whiteSpace:'nowrap' }}>오늘</span>
+          </div>
+          {allItems.map((item, idx) => {
+            const startPct = Math.max(0, (new Date(item.start) - minDate) / 86400000 / totalDays * 100)
+            const widthPct = Math.max(0.5, (new Date(item.end) - new Date(item.start)) / 86400000 / totalDays * 100)
+            const color = getColor(item.type, item.status)
+            const isProject = item.type === 'project'
+            return (
+              <div key={item.id} style={{ display:'flex', alignItems:'center', height:32, marginBottom:2 }}>
+                <div style={{ width: 220, minWidth:220, fontSize: isProject ? 12 : 11, fontWeight: isProject ? 600 : 400, color: isProject ? 'var(--text)' : 'var(--text-sm)', paddingRight:8, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', flexShrink:0 }}
+                  title={item.label}>{item.label}</div>
+                <div style={{ flex:1, position:'relative', height:20 }}>
+                  <div style={{
+                    position:'absolute', left:`${startPct}%`, width:`${widthPct}%`, height:'100%',
+                    background: color, borderRadius: isProject ? 3 : 2, opacity: isProject ? 1 : 0.8,
+                    minWidth: 4, display:'flex', alignItems:'center', paddingLeft:4, overflow:'hidden',
+                  }}>
+                    <span style={{ fontSize:9, color:'#fff', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
+                      {fmtDate(item.start)}–{fmtDate(item.end)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
 // ── 메인 페이지 ───────────────────────────────────────────────────────
 export default function Project() {
   const [tab, setTab] = useState('list')
@@ -606,7 +693,7 @@ export default function Project() {
 
       {/* 탭 */}
       <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
-        {[['list', '프로젝트 목록'], ['dashboard', '대시보드']].map(([k, l]) => (
+        {[['list', '프로젝트 목록'], ['dashboard', '대시보드'], ['gantt', 'Gantt 차트']].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
             style={{
               padding: '8px 20px', border: 'none', background: 'none', cursor: 'pointer',
@@ -786,6 +873,9 @@ export default function Project() {
           </div>
         </div>
       )}
+
+      {/* Gantt 탭 */}
+      {tab === 'gantt' && <GanttChart projects={projects} />}
 
       {/* 모달들 */}
       {showModal && (

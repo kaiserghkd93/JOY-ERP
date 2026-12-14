@@ -213,12 +213,15 @@ export default function Inventory() {
   const [loading, setLoading] = useState(true)
   const [ledgerItem, setLedgerItem] = useState(null)
   const [setStockItem, setSetStockItem] = useState(null)
+  const [alerts, setAlerts] = useState([])
+  const [showAlerts, setShowAlerts] = useState(false)
 
   const load = useCallback(() => {
     api.get('/dashboard/stock-summary').then(r => {
       setRows(r.data)
       setLoading(false)
     }).catch(() => setLoading(false))
+    api.get('/stock/alerts').then(r => setAlerts(r.data)).catch(() => {})
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -269,14 +272,40 @@ export default function Inventory() {
 
   return (
     <div>
-      {/* 안전재고 미달 경고 */}
-      {shortage.length > 0 && (
-        <div className="alert-flag alert-flag-danger" style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 14px', marginBottom:8, borderRadius:2, fontSize:12 }}>
-          <span style={{fontWeight:800}}>⚠ 안전재고 미달 {shortage.length}건</span>
-          <span style={{color:'#8B1A1A', fontSize:11}}>
-            {shortage.slice(0,4).map(r=>`${r.part_no}(현재고 ${r.current_stock})`).join(' · ')}
-            {shortage.length>4 && ` 외 ${shortage.length-4}건`}
-          </span>
+      {/* 안전재고 경보 배너 */}
+      {alerts.length > 0 && (
+        <div style={{ marginBottom: 8 }}>
+          <div className="alert-flag alert-flag-danger" style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 14px', borderRadius:2, fontSize:12, cursor:'pointer' }}
+               onClick={() => setShowAlerts(v => !v)}>
+            <span style={{fontWeight:800}}>⚠ 안전재고 미달 {alerts.length}건</span>
+            <span style={{color:'#8B1A1A', fontSize:11}}>
+              {alerts.slice(0,4).map(r=>`${r.part_no}(부족 ${r.shortage})`).join(' · ')}
+              {alerts.length>4 && ` 외 ${alerts.length-4}건`}
+            </span>
+            <span style={{marginLeft:'auto', fontSize:11}}>{showAlerts ? '▲ 닫기' : '▼ 상세'}</span>
+          </div>
+          {showAlerts && (
+            <div style={{ background:'#fff5f5', border:'1px solid #fca5a5', borderTop:'none', borderRadius:'0 0 4px 4px', padding:'8px 14px', fontSize:12 }}>
+              <table style={{width:'100%', borderCollapse:'collapse'}}>
+                <thead><tr style={{color:'#6b7280', borderBottom:'1px solid #fecaca'}}>
+                  {['품번','품명','현재고','안전재고','부족량','부족율','리드타임'].map(h => <th key={h} style={{padding:'2px 8px', textAlign:'left', fontWeight:500, fontSize:11}}>{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {alerts.map(a => (
+                    <tr key={a.part_no} style={{borderBottom:'1px solid #fee2e2'}}>
+                      <td style={{padding:'3px 8px', fontFamily:'monospace', fontSize:11}}>{a.part_no}</td>
+                      <td style={{padding:'3px 8px'}}>{a.name}</td>
+                      <td style={{padding:'3px 8px', textAlign:'right', color:'#dc2626', fontWeight:700}}>{a.current_stock.toLocaleString()}</td>
+                      <td style={{padding:'3px 8px', textAlign:'right'}}>{a.safety_stock.toLocaleString()}</td>
+                      <td style={{padding:'3px 8px', textAlign:'right', color:'#dc2626'}}>{a.shortage.toLocaleString()}</td>
+                      <td style={{padding:'3px 8px', textAlign:'right'}}>{a.shortage_pct}%</td>
+                      <td style={{padding:'3px 8px', textAlign:'right'}}>{a.lead_time_days}일</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

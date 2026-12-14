@@ -203,6 +203,95 @@ function CpAttachments({ cpId }) {
   )
 }
 
+// ── X̄-R 관리도 SVG 차트 ────────────────────────────────────────────
+function XbarRChart({ measurements, selected, analysis }) {
+  const W = 600, H_XBAR = 150, H_R = 110, PAD = { l: 50, r: 20, t: 20, b: 20 }
+  const n = measurements.length
+  if (n < 2) return null
+
+  const xbars = measurements.map(m => m.xbar ?? 0)
+  const rs    = measurements.map(m => m.r_val ?? m.r ?? 0)
+
+  const { cl: cl_x, ucl: ucl_x, lcl: lcl_x } = analysis
+  const r_avg   = rs.reduce((s, v) => s + v, 0) / n
+  const d2_map  = { 2:1.128, 3:1.693, 4:2.059, 5:2.326, 6:2.534, 7:2.704, 8:2.847, 9:2.970, 10:3.078 }
+  const D3_map  = { 2:0, 3:0, 4:0, 5:0, 6:0, 7:0.076, 8:0.136, 9:0.184, 10:0.223 }
+  const D4_map  = { 2:3.267, 3:2.575, 4:2.282, 5:2.115, 6:2.004, 7:1.924, 8:1.864, 9:1.816, 10:1.777 }
+  const sz = Math.min(selected.subgroup_size || 5, 10)
+  const cl_r  = r_avg
+  const ucl_r = r_avg * (D4_map[sz] || 2.115)
+  const lcl_r = r_avg * (D3_map[sz] || 0)
+
+  const xMin = Math.min(...xbars, lcl_x ?? (cl_x - 1))
+  const xMax = Math.max(...xbars, ucl_x ?? (cl_x + 1))
+  const rMax = Math.max(...rs, ucl_r) * 1.1
+
+  const inner_w = W - PAD.l - PAD.r
+  const xbarH   = H_XBAR - PAD.t - PAD.b
+  const rH      = H_R - PAD.t - PAD.b
+
+  const px  = (i) => PAD.l + (i / (n - 1)) * inner_w
+  const pxy = (v, mn, mx, hh) => PAD.t + (1 - (v - mn) / (mx - mn)) * hh
+  const pyR = (v) => PAD.t + (1 - v / rMax) * rH
+
+  const pts_x = xbars.map((v, i) => `${px(i)},${pxy(v, xMin, xMax, xbarH)}`).join(' ')
+  const pts_r = rs.map((v, i) => `${px(i)},${pyR(v)}`).join(' ')
+
+  const hline = (y, color, dashed, label) => (
+    <g key={label}>
+      <line x1={PAD.l} x2={W - PAD.r} y1={y} y2={y}
+        stroke={color} strokeWidth={1.5}
+        strokeDasharray={dashed ? '4 3' : undefined} opacity={0.8} />
+      <text x={W - PAD.r + 3} y={y + 4} fontSize={9} fill={color}>{label}</text>
+    </g>
+  )
+
+  return (
+    <div className="erp-panel" style={{ marginBottom: 12, overflowX: 'auto' }}>
+      <div style={{ display:'flex', justifyContent:'space-between', marginBottom:4 }}>
+        <span className="section-title">X̄-R 관리도</span>
+        <span style={{ fontSize: 11, color: 'var(--text-sm)' }}>{selected.characteristic} ({selected.unit || '—'})</span>
+      </div>
+      <svg width={W} style={{ maxWidth: '100%' }} viewBox={`0 0 ${W} ${H_XBAR + H_R + 10}`}>
+        {/* X̄ 차트 */}
+        <text x={8} y={H_XBAR / 2} fontSize={11} fill="var(--text-sm)" transform={`rotate(-90 8 ${H_XBAR/2})`}>X̄</text>
+        {ucl_x != null && hline(pxy(ucl_x, xMin, xMax, xbarH), '#dc2626', true, `UCL ${ucl_x?.toFixed(3)}`)}
+        {cl_x  != null && hline(pxy(cl_x,  xMin, xMax, xbarH), '#2563eb', false, `CL ${cl_x?.toFixed(3)}`)}
+        {lcl_x != null && hline(pxy(lcl_x, xMin, xMax, xbarH), '#dc2626', true, `LCL ${lcl_x?.toFixed(3)}`)}
+        {selected.usl && hline(pxy(selected.usl, xMin, xMax, xbarH), '#9f1239', true, `USL`)}
+        {selected.lsl && hline(pxy(selected.lsl, xMin, xMax, xbarH), '#9f1239', true, `LSL`)}
+        <polyline points={pts_x} fill="none" stroke="#2563eb" strokeWidth={1.5} />
+        {xbars.map((v, i) => {
+          const isOut = (ucl_x != null && v > ucl_x) || (lcl_x != null && v < lcl_x)
+          return <circle key={i} cx={px(i)} cy={pxy(v, xMin, xMax, xbarH)} r={4}
+            fill={isOut ? '#dc2626' : '#2563eb'} stroke="white" strokeWidth={1} />
+        })}
+
+        {/* R 차트 */}
+        <g transform={`translate(0,${H_XBAR + 10})`}>
+          <text x={8} y={H_R / 2} fontSize={11} fill="var(--text-sm)" transform={`rotate(-90 8 ${H_R/2})`}>R</text>
+          {hline(pyR(ucl_r), '#dc2626', true, `UCL ${ucl_r.toFixed(3)}`)}
+          {hline(pyR(cl_r),  '#2563eb', false, `CL ${cl_r.toFixed(3)}`)}
+          {lcl_r > 0 && hline(pyR(lcl_r), '#dc2626', true, `LCL ${lcl_r.toFixed(3)}`)}
+          <polyline points={pts_r} fill="none" stroke="#16a34a" strokeWidth={1.5} />
+          {rs.map((v, i) => {
+            const isOut = v > ucl_r || (lcl_r > 0 && v < lcl_r)
+            return <circle key={i} cx={px(i)} cy={pyR(v)} r={4}
+              fill={isOut ? '#dc2626' : '#16a34a'} stroke="white" strokeWidth={1} />
+          })}
+        </g>
+
+        {/* X축 레이블 */}
+        {measurements.map((m, i) => (
+          n <= 15 ? <text key={i} x={px(i)} y={H_XBAR + H_R + 22} fontSize={8} textAnchor="middle" fill="var(--text-sm)">
+            {new Date(m.measured_at).toLocaleDateString('ko-KR', { month:'2-digit', day:'2-digit' })}
+          </text> : null
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 // ── 공통 컬러 유틸 ─────────────────────────────────────────────────
 const cpkColor = (v) => v == null ? 'var(--text-sm)' : v >= 1.67 ? '#16a34a' : v >= 1.33 ? '#2563eb' : v >= 1.0 ? '#d97706' : '#dc2626'
 const rpnColor = (v) => v >= 200 ? '#dc2626' : v >= 100 ? '#d97706' : '#16a34a'
@@ -305,6 +394,11 @@ export function SpcPanel() {
                   </div>
                 ))}
               </div>
+            )}
+
+            {/* X̄-R 관리도 SVG */}
+            {measurements.length > 1 && analysis && !analysis.error && (
+              <XbarRChart measurements={measurements} selected={selected} analysis={analysis} />
             )}
 
             {/* 측정값 테이블 */}

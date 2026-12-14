@@ -88,6 +88,34 @@ def snapshot_item(part_no: str, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/alerts")
+def stock_alerts(db: Session = Depends(get_db)):
+    """안전재고 미달 품목 목록 — safety_stock 초과 여부 포함"""
+    items = db.query(Item).filter(Item.active == True, Item.safety_stock > 0).all()
+    if not items:
+        return []
+    part_nos = [i.part_no for i in items]
+    stocks = get_stock_bulk(db, part_nos)
+    result = []
+    for item in items:
+        cur = stocks.get(item.part_no, 0)
+        ss = item.safety_stock or 0
+        if cur < ss:
+            result.append({
+                "part_no": item.part_no,
+                "name": item.name,
+                "item_type": item.item_type,
+                "unit": item.unit,
+                "current_stock": cur,
+                "safety_stock": ss,
+                "shortage": ss - cur,
+                "shortage_pct": round((ss - cur) / ss * 100, 1) if ss else 0,
+                "lead_time_days": item.lead_time_days or 7,
+            })
+    result.sort(key=lambda x: x["shortage_pct"], reverse=True)
+    return result
+
+
 @router.get("/ledger/{part_no}", response_model=list[LedgerOut])
 def ledger_history(part_no: str, db: Session = Depends(get_db)):
     return db.query(StockLedger).filter(

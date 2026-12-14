@@ -19,6 +19,7 @@ export default function Cost() {
           ['stdcost',  '표준공수'],
           ['overhead', '월별 경비'],
           ['calc',     '원가 조회'],
+          ['pnl',      '제품별 손익'],
         ].map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)}
             style={{
@@ -36,6 +37,7 @@ export default function Cost() {
       {tab === 'stdcost'  && <StdCostTab />}
       {tab === 'overhead' && <OverheadTab />}
       {tab === 'calc'     && <CalcTab />}
+      {tab === 'pnl'      && <PnlTab />}
     </div>
   )
 }
@@ -455,3 +457,83 @@ const btnStyle = (bg, fs = 13) => ({
   padding: fs === 11 ? '4px 10px' : '7px 16px', background: bg, color: '#fff',
   border: 'none', cursor: 'pointer', fontSize: fs, fontFamily: 'inherit',
 })
+
+
+/* ── 제품별 손익 ───────────────────────────────────────────────────── */
+function PnlTab() {
+  const [year, setYear]   = useState(CUR_YEAR)
+  const [month, setMonth] = useState(CUR_MONTH)
+  const [data, setData]   = useState(null)
+  const [loading, setLoading] = useState(false)
+
+  const load = () => {
+    setLoading(true)
+    api.get('/cost/product-pnl', { params: { year, month } })
+      .then(r => setData(r.data))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false))
+  }
+
+  const marginColor = (pct) => pct >= 15 ? '#30d158' : pct >= 5 ? '#ff9f0a' : '#ff453a'
+
+  return (
+    <div>
+      <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:16 }}>
+        <input type="number" value={year} onChange={e=>setYear(+e.target.value)} style={iStyle(70)} />
+        <span style={{color:'#94a3b8'}}>년</span>
+        <select value={month} onChange={e=>setMonth(+e.target.value)} style={iStyle(70)}>
+          {Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{i+1}월</option>)}
+        </select>
+        <button onClick={load} disabled={loading} style={btnStyle('#c8102e')}>조회</button>
+      </div>
+
+      {data && (
+        <>
+          <div style={{ display:'flex', gap:12, marginBottom:20, flexWrap:'wrap' }}>
+            <Card label="총 매출" value={`₩${Number(data.total_revenue).toLocaleString()}`} color="#0a84ff" />
+            <Card label="총 원가" value={`₩${Number(data.total_cost).toLocaleString()}`} color="#ff9f0a" />
+            <Card label="총 이익" value={`₩${Number(data.total_profit).toLocaleString()}`} color={data.total_profit >= 0 ? '#30d158' : '#ff453a'} />
+            <Card label="이익률" value={`${data.total_margin_pct}%`} color={marginColor(data.total_margin_pct)} />
+            <Card label="간접비 배부" value={`₩${Number(data.total_overhead).toLocaleString()}`} color="#8b5cf6" />
+          </div>
+
+          <table style={tblStyle}>
+            <thead>
+              <tr>
+                {['품번','품명','출하수량','매출(원)','재료비','노무비','간접비','총원가','이익','이익률'].map(h => (
+                  <th key={h} style={thStyle}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map(r => (
+                <tr key={r.part_no} style={{borderBottom:'1px solid #1e293b'}}>
+                  <td style={{...tdStyle, color:'#94a3b8', fontFamily:'monospace'}}>{r.part_no}</td>
+                  <td style={tdStyle}>{r.item_name}</td>
+                  <td style={{...tdStyle, textAlign:'right'}}>{r.ship_qty.toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right', color:'#0a84ff'}}>{Number(r.revenue).toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right'}}>{Number(r.mat_cost).toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right'}}>{Number(r.labor_cost).toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right'}}>{Number(r.overhead).toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right', color:'#ff9f0a'}}>{Number(r.total_cost).toLocaleString()}</td>
+                  <td style={{...tdStyle, textAlign:'right', color: r.gross_profit >= 0 ? '#30d158' : '#ff453a', fontWeight:700}}>
+                    {Number(r.gross_profit).toLocaleString()}
+                  </td>
+                  <td style={{...tdStyle, textAlign:'right', fontWeight:700, color: marginColor(r.margin_pct)}}>
+                    {r.margin_pct}%
+                  </td>
+                </tr>
+              ))}
+              {data.items.length === 0 && (
+                <tr><td colSpan={10} style={{...tdStyle, color:'#475569', textAlign:'center'}}>해당 월 출하 데이터 없음</td></tr>
+              )}
+            </tbody>
+          </table>
+          <p style={{ color: '#475569', fontSize: 11, marginTop: 10 }}>
+            * 간접비 배부: 품목 매출 비율로 월 경비 안분 | 재료비: BOM × 이동평균단가 × 출하량 | 노무비: 표준공수 × 임률 × 출하량
+          </p>
+        </>
+      )}
+    </div>
+  )
+}

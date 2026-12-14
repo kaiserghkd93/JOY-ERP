@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import func, extract
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
@@ -8,7 +9,8 @@ from app.database import get_db
 from app.models.cost import LaborRate, ProductCostStd, OverheadEntry
 from app.models.master import Item, BomLine
 from app.models.production import MonthlyPlan
-from app.services.ledger_service import get_stock
+from app.models.sales import Shipment, ShipmentStatus
+from app.services.ledger_service import get_stock, get_avg_price_bulk
 
 router = APIRouter(prefix="/cost", tags=["원가관리"])
 
@@ -231,5 +233,99 @@ def calculate_cost(
         "total_overhead": total_overhead,
         "overhead_by_category": overhead_by_cat,
         "total_actual_qty": total_actual_qty,
+        "items": result,
+    }
+
+
+@router.get("/product-pnl")
+def product_pnl(
+    year: int = Query(...),
+    month: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """제품별 손익 분석 — 월별 출하 기준 매출·원가·이익 계산"""
+    # 월별 출하 집계 (품번별 수량·금액)
+    ship_rows = db.query(
+        Shipment.part_no,
+        func.sum(Shipment.qty).label("ship_qty"),
+        func.sum(Shipment.qty * Shipment.unit_price).label("revenue"),
+    ).filter(
+        Shipment.status == ShipmentStatus.confirmed,
+        extract("year", Shipment.ship_date) == year,
+        extract("month", Shipment.ship_date) == month,
+    ).group_by(Shipment.part_no).all()
+
+    if not ship_rows:
+        return {"year": year, "month": month, "items": [], "total": {}}
+
+    part_nos = [r.part_no for r in ship_rows]
+    ship_map = {r.part_no: {"qty": int(r.ship_qty or 0), "revenue": float(r.revenue or 0)} for r in ship_rows}
+
+    # 간접비 배부 (이 월 경비 합계 / 출하 품목 수)
+    overhead_rows = db.query(OverheadEntry).filter(
+        OverheadEntry.year == year, OverheadEntry.month == month
+    ).all()
+    total_overhead = sum(float(r.amount) for r in overhead_rows)
+    total_revenue = sum(v["revenue"] for v in ship_map.values())
+
+    # 품목 avg_cost 조회
+    avg_prices = get_avg_price_bulk(db, part_nos)
+
+    result = []
+    for pno in part_nos:
+        item = db.get(Item, pno)
+        if not item:
+            continue
+        qty = ship_map[pno]["qty"]
+        revenue = ship_map[pno]["revenue"]
+
+        # 원재료비 — BOM × avg_cost of component × qty
+        bom_lines = db.query(BomLine).filter(BomLine.product_part_no == pno).all()
+        mat_cost_per_unit = sum(
+            float(bl.qty_per) * float(avg_prices.get(bl.component_part_no) or
+                                       getattr(db.get(Item, bl.component_part_no), 'avg_cost', 0) or 0)
+            for bl in bom_lines
+        )
+        mat_cost = mat_cost_per_unit * qty
+
+        # 가공비 — 표준공수 × 임률
+        std = db.query(ProductCostStd).filter(ProductCostStd.part_no == pno).first()
+        if std and std.labor_rate:
+            labor_cost_per_unit = float(std.std_labor_min) / 60.0 * float(std.labor_rate.rate_per_hour)
+        else:
+            labor_cost_per_unit = 0.0
+        labor_cost = labor_cost_per_unit * qty
+
+        # 간접비 — 매출 비율 배부
+        overhead_allocated = (revenue / total_revenue * total_overhead) if total_revenue > 0 else 0
+
+        total_cost = mat_cost + labor_cost + overhead_allocated
+        gross_profit = revenue - total_cost
+        margin_pct = round(gross_profit / revenue * 100, 1) if revenue > 0 else 0
+
+        result.append({
+            "part_no": pno,
+            "item_name": item.name,
+            "item_type": item.item_type,
+            "ship_qty": qty,
+            "revenue": round(revenue, 0),
+            "mat_cost": round(mat_cost, 0),
+            "labor_cost": round(labor_cost, 0),
+            "overhead": round(overhead_allocated, 0),
+            "total_cost": round(total_cost, 0),
+            "gross_profit": round(gross_profit, 0),
+            "margin_pct": margin_pct,
+        })
+
+    result.sort(key=lambda x: x["gross_profit"], reverse=True)
+    total_rev = sum(r["revenue"] for r in result)
+    total_cost_all = sum(r["total_cost"] for r in result)
+    return {
+        "year": year, "month": month,
+        "total_overhead": round(total_overhead, 0),
+        "total_revenue": round(total_rev, 0),
+        "total_cost": round(total_cost_all, 0),
+        "total_profit": round(total_rev - total_cost_all, 0),
+        "total_margin_pct": round((total_rev - total_cost_all) / total_rev * 100, 1) if total_rev > 0 else 0,
         "items": result,
     }

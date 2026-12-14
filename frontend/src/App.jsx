@@ -39,7 +39,8 @@ const LotTrace        = lazy(() => import('./pages/LotTrace'))
 const SupplierPortal  = lazy(() => import('./pages/SupplierPortal'))
 const AdminPortal     = lazy(() => import('./pages/AdminPortal'))
 const Receivable      = lazy(() => import('./pages/Receivable'))
-const Project         = lazy(() => import('./pages/Project'))
+const Project             = lazy(() => import('./pages/Project'))
+const PlantMaintenance    = lazy(() => import('./pages/PlantMaintenance'))
 
 // GNB: 대분류 / LNB: 소분류
 const allMenus = [
@@ -93,6 +94,9 @@ const allMenus = [
   ]},
   { id: 'project', label: '프로젝트', items: [
     { to: '/project', label: '프로젝트 관리 (PS)' },
+  ]},
+  { id: 'pm', label: '설비보전', items: [
+    { to: '/pm', label: '설비보전 (PM)' },
   ]},
   { id: 'management', label: '경영관리', items: [
     { to: '/management', label: '경영 코크핏' },
@@ -387,6 +391,9 @@ export default function App() {
             } />
             <Route path="/project" element={
               <ProtectedRoute path="/project"><Project /></ProtectedRoute>
+            } />
+            <Route path="/pm" element={
+              <ProtectedRoute path="/pm"><PlantMaintenance /></ProtectedRoute>
             } />
           </Routes>
         </Suspense>
