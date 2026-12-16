@@ -208,6 +208,7 @@ class NcrUpdate(BaseModel):
     d7_preventive: str | None = None
     d8_verification: str | None = None
     note: str | None = None
+    due_date: date | None = None
 
 
 class NcrOut(BaseModel):
@@ -236,6 +237,11 @@ class NcrOut(BaseModel):
     notified_at: datetime | None
     created_at: datetime
     closed_at: datetime | None
+    due_date: date | None = None
+    capa_status: str | None = None
+    capa_submitted_at: datetime | None = None
+    capa_approved_at: datetime | None = None
+    capa_review_note: str | None = None
     appeals: list[AppealOut] = []
 
 

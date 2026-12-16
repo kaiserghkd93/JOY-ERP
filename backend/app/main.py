@@ -309,6 +309,13 @@ with engine.connect() as _conn:
         "ALTER TABLE partner ADD COLUMN IF NOT EXISTS representative_name VARCHAR(100)",
         "ALTER TABLE partner ADD COLUMN IF NOT EXISTS biz_type VARCHAR(100)",
         "ALTER TABLE partner ADD COLUMN IF NOT EXISTS biz_item VARCHAR(100)",
+        # NCR CAPA (재발방지대책서) 워크플로우
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS capa_status VARCHAR(20) DEFAULT 'pending'",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS due_date DATE",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS capa_submitted_at TIMESTAMP",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS capa_approved_at TIMESTAMP",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS capa_reviewer_id VARCHAR(50)",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS capa_review_note TEXT",
     ]:
         try:
             _conn.execute(_text(_sql))

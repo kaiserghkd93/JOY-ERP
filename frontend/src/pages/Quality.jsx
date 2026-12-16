@@ -11,6 +11,8 @@ import QualityFormsLibrary from './QualityFormsLibrary'
 const AQL_OPTIONS = [0.065, 0.1, 0.15, 0.25, 0.4, 0.65, 1.0, 1.5, 2.5, 4.0, 6.5]
 
 const NCR_STATUS_BADGE = { '접수': 'badge-amber', '처리중': 'badge-blue', '완료': 'badge-green' }
+const CAPA_STATUS_LABEL = { pending: '대책서 미제출', submitted: '검토 대기', approved: '승인', revision_requested: '재작성 요청' }
+const CAPA_STATUS_BADGE = { pending: 'badge-gray', submitted: 'badge-amber', approved: 'badge-green', revision_requested: 'badge-red' }
 const APPEAL_STATUS_BADGE = { '접수': 'badge-amber', '검토중': 'badge-blue', '인정': 'badge-green', '기각': 'badge-red' }
 
 function NcrPanel({ ncrList, isManager, onRefresh, onDetail }) {
@@ -30,10 +32,10 @@ function NcrPanel({ ncrList, isManager, onRefresh, onDetail }) {
       <table>
         <thead><tr>
           <th>NCR번호</th><th>품번</th><th>발생경로</th><th>불량내용</th><th>수량</th>
-          <th>처리방법</th><th>상태</th><th>이의신청</th><th>통보일</th><th>액션</th>
+          <th>처리방법</th><th>상태</th><th>CAPA</th><th>이의신청</th><th>통보일</th><th>액션</th>
         </tr></thead>
         <tbody>
-          {ncrList.length === 0 && <tr><td colSpan={10} className="empty">부적합 통보 없음</td></tr>}
+          {ncrList.length === 0 && <tr><td colSpan={11} className="empty">부적합 통보 없음</td></tr>}
           {ncrList.map(n => (
             <tr key={n.ncr_no}>
               <td style={{fontFamily:'monospace',fontSize:11}}>{n.ncr_no}</td>
@@ -43,6 +45,12 @@ function NcrPanel({ ncrList, isManager, onRefresh, onDetail }) {
               <td style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{n.defect_qty?.toLocaleString()}</td>
               <td style={{fontSize:12}}>{n.disposal}</td>
               <td><span className={`badge ${NCR_STATUS_BADGE[n.status]||'badge-gray'}`}>{n.status}</span></td>
+              <td>
+                <span className={`badge ${CAPA_STATUS_BADGE[n.capa_status||'pending']}`} style={{fontSize:10}}>
+                  {CAPA_STATUS_LABEL[n.capa_status||'pending']}
+                </span>
+                {n.due_date && <div style={{fontSize:10,color:'var(--text-sm)',marginTop:2}}>기한 {n.due_date}</div>}
+              </td>
               <td>
                 {n.appeals?.length > 0 ? (
                   <div style={{display:'flex',flexDirection:'column',gap:3}}>
@@ -262,29 +270,88 @@ function NcrDetailModal({ ncr, isManager, onClose, onSaved }) {
     d5_corrective: ncr.d5_corrective||'', d6_implemented: ncr.d6_implemented||'',
     d7_preventive: ncr.d7_preventive||'', d8_verification: ncr.d8_verification||'',
     disposal: ncr.disposal, status: ncr.status,
+    due_date: ncr.due_date || '',
   })
+  const [capaReview, setCapaReview] = useState({ review_note: '', d8_verification: '' })
+  const [submitting, setSubmitting] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const capaStatus = ncr.capa_status || 'pending'
 
   const save = async () => {
     await api.patch(`/quality/ncr/${ncr.ncr_no}`, form).catch(e=>alert(e.response?.data?.detail||'오류'))
     onSaved()
   }
 
+  const approveCapa = async () => {
+    if (!capaReview.d8_verification.trim()) return alert('D8 효과검증 내용을 입력하세요')
+    setSubmitting(true)
+    try {
+      await api.post(`/quality/ncr/${ncr.ncr_no}/approve-capa`, capaReview)
+      alert('CAPA가 승인되었습니다')
+      onSaved()
+    } catch(e) { alert(e.response?.data?.detail||'오류') }
+    finally { setSubmitting(false) }
+  }
+
+  const rejectCapa = async () => {
+    const note = window.prompt('재작성 요청 사유를 입력하세요')
+    if (note === null) return
+    setSubmitting(true)
+    try {
+      await api.post(`/quality/ncr/${ncr.ncr_no}/reject-capa`, { review_note: note })
+      alert('재작성 요청이 전달되었습니다')
+      onSaved()
+    } catch(e) { alert(e.response?.data?.detail||'오류') }
+    finally { setSubmitting(false) }
+  }
+
   const D_LABELS = [
     ['d1_team','D1 팀 구성'],['d2_desc','D2 문제 기술'],['d3_containment','D3 봉쇄조치'],
     ['d4_root_cause','D4 근본원인'],['d5_corrective','D5 시정조치'],
-    ['d6_implemented','D6 실행 확인'],['d7_preventive','D7 재발방지'],['d8_verification','D8 효과 검증'],
+    ['d6_implemented','D6 실행 확인'],['d7_preventive','D7 재발방지'],
   ]
 
   return (
     <div className="modal-overlay">
-      <div className="modal modal-lg" style={{maxWidth:700,maxHeight:'90vh',overflowY:'auto'}}>
+      <div className="modal modal-lg" style={{maxWidth:720,maxHeight:'92vh',overflowY:'auto'}}>
         <h3>NCR 상세 — {ncr.ncr_no}</h3>
-        <div style={{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap'}}>
+
+        {/* 기본정보 */}
+        <div style={{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap',fontSize:13}}>
           <span><strong>품번:</strong> {ncr.part_no}</span>
           <span><strong>불량:</strong> {ncr.defect_type} ({ncr.defect_qty}개)</span>
           <span><strong>통보일:</strong> {ncr.notified_at?.slice(0,10)||ncr.created_at?.slice(0,10)}</span>
         </div>
+
+        {/* CAPA 상태 배너 */}
+        <div style={{
+          background: capaStatus==='approved'?'#f0fdf4':capaStatus==='submitted'?'#fffbeb':capaStatus==='revision_requested'?'#fef2f2':'#f8fafc',
+          border: `1px solid ${capaStatus==='approved'?'#86efac':capaStatus==='submitted'?'#fcd34d':capaStatus==='revision_requested'?'#fca5a5':'#e2e8f0'}`,
+          borderRadius:8, padding:'10px 14px', marginBottom:12,
+          display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:8,
+        }}>
+          <div style={{display:'flex',alignItems:'center',gap:8}}>
+            <span className={`badge ${CAPA_STATUS_BADGE[capaStatus]}`} style={{fontSize:12}}>
+              {CAPA_STATUS_LABEL[capaStatus]}
+            </span>
+            {ncr.capa_submitted_at && <span style={{fontSize:12,color:'#64748b'}}>제출일: {ncr.capa_submitted_at?.slice(0,16)}</span>}
+            {ncr.capa_approved_at && <span style={{fontSize:12,color:'#16a34a'}}>승인일: {ncr.capa_approved_at?.slice(0,16)}</span>}
+          </div>
+          {isManager && (
+            <div style={{display:'flex',gap:6,alignItems:'center'}}>
+              <label style={{fontSize:12,fontWeight:600}}>대책서 기한</label>
+              <input type="date" style={{fontSize:12,padding:'3px 8px',border:'1px solid #d1d5db',borderRadius:5}}
+                value={form.due_date} onChange={e=>set('due_date',e.target.value)} />
+            </div>
+          )}
+        </div>
+        {ncr.capa_review_note && (
+          <div style={{background:'#fef2f2',border:'1px solid #fca5a5',borderRadius:6,padding:'8px 12px',marginBottom:10,fontSize:13,color:'#dc2626'}}>
+            <strong>검토 의견:</strong> {ncr.capa_review_note}
+          </div>
+        )}
+
+        {/* 처리방법 / 상태 */}
         {isManager && (
           <div className="grid-2" style={{marginBottom:12}}>
             <div className="form-group">
@@ -301,16 +368,55 @@ function NcrDetailModal({ ncr, isManager, onClose, onSaved }) {
             </div>
           </div>
         )}
+
+        {/* D1~D7 (협력사 작성) */}
         <div style={{borderTop:'1px solid var(--border)',paddingTop:12}}>
-          <div className="section-title" style={{marginBottom:10}}>8D 대응 보고서</div>
+          <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
+            <div className="section-title" style={{margin:0}}>8D 재발방지대책서</div>
+            <span style={{fontSize:11,color:'#64748b',background:'#f1f5f9',padding:'2px 8px',borderRadius:20}}>D1~D7 협력사 작성</span>
+          </div>
           {D_LABELS.map(([key, label]) => (
             <div className="form-group" key={key}>
               <label style={{fontSize:12,fontWeight:600,color:'var(--primary)'}}>{label}</label>
-              <textarea rows={2} style={{width:'100%',padding:8,borderRadius:6,border:'1px solid var(--border)',resize:'vertical'}}
+              <textarea rows={2} style={{width:'100%',padding:8,borderRadius:6,border:'1px solid var(--border)',resize:'vertical',
+                background: capaStatus==='approved'?'#f9fafb':'',
+              }}
                 value={form[key]} onChange={e=>set(key,e.target.value)}
                 disabled={!isManager} placeholder={isManager ? '내용 입력...' : '—'} />
             </div>
           ))}
+        </div>
+
+        {/* D8 (내부 검증) + CAPA 승인 */}
+        <div style={{borderTop:'1px solid var(--border)',paddingTop:12,marginTop:4}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
+            <div className="section-title" style={{margin:0}}>D8 효과 검증</div>
+            <span style={{fontSize:11,color:'#64748b',background:'#f1f5f9',padding:'2px 8px',borderRadius:20}}>품질팀 작성</span>
+          </div>
+          {capaStatus === 'submitted' && isManager ? (
+            <div>
+              <textarea rows={3} style={{width:'100%',padding:8,borderRadius:6,border:'1px solid #fbbf24',resize:'vertical',marginBottom:10}}
+                value={capaReview.d8_verification}
+                onChange={e=>setCapaReview(r=>({...r,d8_verification:e.target.value}))}
+                placeholder="효과검증 내용 입력 후 승인하세요" />
+              <div style={{display:'flex',gap:8}}>
+                <button disabled={submitting} onClick={rejectCapa}
+                  style={{flex:1,background:'#fff',border:'1px solid #dc2626',color:'#dc2626',borderRadius:6,padding:'8px',fontWeight:700,cursor:'pointer'}}>
+                  재작성 요청
+                </button>
+                <button disabled={submitting} onClick={approveCapa}
+                  style={{flex:2,background:'#16a34a',color:'#fff',border:'none',borderRadius:6,padding:'8px',fontWeight:700,cursor:'pointer',opacity:submitting?0.6:1}}>
+                  {submitting ? '처리 중...' : '✓ CAPA 승인'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="form-group">
+              <textarea rows={2} style={{width:'100%',padding:8,borderRadius:6,border:'1px solid var(--border)',resize:'vertical'}}
+                value={form.d8_verification} onChange={e=>set('d8_verification',e.target.value)}
+                disabled={!isManager} placeholder={isManager?'효과검증 내용 입력...':'—'} />
+            </div>
+          )}
         </div>
 
         {/* 이의신청 목록 */}

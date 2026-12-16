@@ -586,12 +586,122 @@ function HistoryTab() {
 }
 
 /* ── NCR ───────────────────────────────────────────────── */
+const CAPA_BADGE = {
+  pending:            { bg: '#f1f5f9', color: '#475569', label: '대책서 미제출' },
+  submitted:          { bg: '#fef3c7', color: '#d97706', label: '검토 대기중' },
+  approved:           { bg: '#dcfce7', color: '#16a34a', label: '승인 완료' },
+  revision_requested: { bg: '#fee2e2', color: '#dc2626', label: '재작성 요청' },
+}
+
+const D_FIELDS = [
+  { key: 'd1_team',       label: 'D1. 팀 구성',       hint: '대응 팀원 명단 및 역할' },
+  { key: 'd2_desc',       label: 'D2. 문제 기술',       hint: '불량 현상을 구체적으로 기술 (5W1H)' },
+  { key: 'd3_containment',label: 'D3. 봉쇄 조치',       hint: '즉각 조치사항 — 재고 선별, 출하 보류 등' },
+  { key: 'd4_root_cause', label: 'D4. 근본 원인',       hint: '특성요인도 또는 5-Why 분석 결과' },
+  { key: 'd5_corrective', label: 'D5. 시정 조치 계획',  hint: '근본원인 제거를 위한 조치 계획' },
+  { key: 'd6_implemented',label: 'D6. 조치 실행 확인',  hint: '실행 일자, 담당자, 증거' },
+  { key: 'd7_preventive', label: 'D7. 재발방지 대책',   hint: '유사 공정/제품에 대한 수평전개 대책' },
+]
+
+function CapaModal({ ncr, onClose, onDone }) {
+  const [form, setForm] = useState({
+    d1_team: ncr.d1_team||'', d2_desc: ncr.d2_desc||'',
+    d3_containment: ncr.d3_containment||'', d4_root_cause: ncr.d4_root_cause||'',
+    d5_corrective: ncr.d5_corrective||'', d6_implemented: ncr.d6_implemented||'',
+    d7_preventive: ncr.d7_preventive||'',
+  })
+  const [saving, setSaving] = useState(false)
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const isApproved = ncr.capa_status === 'approved'
+
+  const submit = async () => {
+    const missing = D_FIELDS.filter(f => !form[f.key]?.trim()).map(f => f.label)
+    if (missing.length) return alert(`다음 항목을 입력하세요:\n${missing.join('\n')}`)
+    setSaving(true)
+    try {
+      await api.put(`/portal/ncr/${ncr.ncr_no}/capa`, form)
+      alert('재발방지대책서가 제출되었습니다')
+      onDone()
+    } catch(e) { alert('제출 실패: ' + (e.response?.data?.detail || e.message)) }
+    finally { setSaving(false) }
+  }
+
+  const capaSt = ncr.capa_status || 'pending'
+  const badge = CAPA_BADGE[capaSt] || CAPA_BADGE.pending
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000, display:'flex', alignItems:'flex-start', justifyContent:'center', overflowY:'auto', padding:'24px 16px' }}>
+      <div style={{ background:'#fff', borderRadius:12, padding:28, width:'100%', maxWidth:620, boxShadow:'0 20px 60px rgba(0,0,0,0.25)' }}>
+        {/* 헤더 */}
+        <div style={{ marginBottom:20 }}>
+          <div style={{ fontSize:17, fontWeight:800, marginBottom:4 }}>재발방지대책서 (8D)</div>
+          <div style={{ display:'flex', gap:10, flexWrap:'wrap', fontSize:12, color:'#64748b' }}>
+            <span><strong>NCR:</strong> {ncr.ncr_no}</span>
+            <span><strong>품번:</strong> {ncr.part_no}</span>
+            <span><strong>품명:</strong> {ncr.item_name}</span>
+            <span><strong>불량:</strong> {ncr.defect_type} ({(ncr.defect_qty||0).toLocaleString()}개)</span>
+          </div>
+          {ncr.due_date && (
+            <div style={{ marginTop:8, fontSize:12, color:'#dc2626', fontWeight:600 }}>
+              ⏰ 제출 기한: {ncr.due_date}
+            </div>
+          )}
+        </div>
+
+        {/* CAPA 상태 */}
+        <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:16, padding:'8px 12px', borderRadius:8, background:badge.bg }}>
+          <span style={{ fontSize:12, fontWeight:700, color:badge.color }}>● {badge.label}</span>
+          {ncr.capa_submitted_at && <span style={{ fontSize:11, color:'#64748b' }}>제출: {ncr.capa_submitted_at?.slice(0,16)}</span>}
+        </div>
+
+        {/* 재검토 요청 사유 */}
+        {capaSt === 'revision_requested' && ncr.capa_review_note && (
+          <div style={{ background:'#fef2f2', border:'1px solid #fca5a5', borderRadius:8, padding:'10px 14px', marginBottom:16, fontSize:13 }}>
+            <strong style={{ color:'#dc2626' }}>검토 의견 (재작성 사유):</strong>
+            <div style={{ marginTop:4, color:'#7f1d1d' }}>{ncr.capa_review_note}</div>
+          </div>
+        )}
+
+        {/* D1~D7 양식 */}
+        {D_FIELDS.map(({ key, label, hint }) => (
+          <div key={key} style={{ marginBottom:14 }}>
+            <label style={{ fontSize:12, fontWeight:700, color:'#1e40af', display:'block', marginBottom:4 }}>{label}</label>
+            <textarea
+              rows={3}
+              disabled={isApproved}
+              value={form[key]}
+              onChange={e => set(key, e.target.value)}
+              placeholder={hint}
+              style={{
+                width:'100%', padding:'8px 10px', borderRadius:6, resize:'vertical', fontSize:12,
+                border:`1px solid ${!form[key]?.trim() ? '#fca5a5' : '#d1d5db'}`,
+                background: isApproved ? '#f9fafb' : '#fff',
+              }}
+            />
+          </div>
+        ))}
+
+        {/* 버튼 */}
+        <div style={{ display:'flex', gap:8, marginTop:20 }}>
+          <button onClick={onClose} style={{ flex:1, background:'#fff', border:'1px solid #d1d5db', borderRadius:7, padding:10, fontSize:13, cursor:'pointer' }}>
+            닫기
+          </button>
+          {!isApproved && (
+            <button disabled={saving} onClick={submit}
+              style={{ flex:2, background:'#1e40af', color:'#fff', border:'none', borderRadius:7, padding:10, fontSize:14, fontWeight:700, cursor:'pointer', opacity:saving?0.6:1 }}>
+              {saving ? '제출 중...' : capaSt === 'pending' ? '대책서 제출' : '수정 후 재제출'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function NcrTab() {
   const [ncrs, setNcrs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [appealModal, setAppealModal] = useState(null)
-  const [appealNote, setAppealNote] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const [capaModal, setCapaModal] = useState(null)
 
   const load = () => {
     setLoading(true)
@@ -600,94 +710,65 @@ function NcrTab() {
 
   useEffect(() => { load() }, [])
 
-  const submitAppeal = async () => {
-    if (!appealNote.trim()) return alert('이의제기 내용을 입력하세요')
-    setSubmitting(true)
-    try {
-      await api.post(`/portal/ncr/${appealModal.ncr_no}/appeal`, { note: appealNote })
-      alert('이의제기가 접수되었습니다')
-      setAppealModal(null)
-      setAppealNote('')
-      load()
-    } catch (e) {
-      alert('실패: ' + (e.response?.data?.detail || e.message))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   if (loading) return <div style={{ padding: 32, textAlign: 'center', color: '#94a3b8' }}>로딩 중...</div>
 
   return (
     <div>
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 12 }}>부적합 보고서 (NCR)</div>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 12 }}>부적합 보고서 (NCR) — 재발방지대책서</div>
       {ncrs.length === 0 ? (
         <div style={{ padding: 32, textAlign: 'center', color: '#94a3b8' }}>NCR 없음</div>
       ) : (
         <table className="table" style={{ fontSize: 12 }}>
           <thead>
             <tr>
-              <th>NCR번호</th><th>품번</th><th>품명</th><th>불합격 사유</th>
-              <th style={{ textAlign: 'right' }}>불합격량</th>
-              <th>발생일</th><th>상태</th><th>이의제기</th>
+              <th>NCR번호</th><th>품번</th><th>품명</th><th>불량 내용</th>
+              <th style={{ textAlign: 'right' }}>불량수량</th>
+              <th>처리방법</th><th>통보일</th><th>제출기한</th>
+              <th>CAPA 상태</th><th>액션</th>
             </tr>
           </thead>
           <tbody>
-            {ncrs.map(n => (
-              <tr key={n.ncr_no}>
-                <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{n.ncr_no}</td>
-                <td style={{ fontSize: 11 }}>{n.part_no}</td>
-                <td>{n.part_name}</td>
-                <td style={{ color: '#dc2626' }}>{n.reason || '—'}</td>
-                <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{(n.qty||0).toLocaleString()}</td>
-                <td>{n.insp_date || '—'}</td>
-                <td>
-                  <span style={{
-                    fontSize: 10, padding: '2px 7px', borderRadius: 20, fontWeight: 600,
-                    background: n.status === 'closed' ? '#f1f5f9' : '#fee2e2',
-                    color: n.status === 'closed' ? '#64748b' : '#dc2626',
-                  }}>{n.status === 'closed' ? '종결' : '처리중'}</span>
-                </td>
-                <td>
-                  {n.status !== 'closed' && (
-                    <button onClick={() => { setAppealModal(n); setAppealNote('') }}
-                      style={{ fontSize: 11, padding: '3px 8px', borderRadius: 5, border: '1px solid #d97706', background: '#fff', color: '#d97706', cursor: 'pointer', fontWeight: 600 }}>
-                      이의제기
+            {ncrs.map(n => {
+              const capaSt = n.capa_status || 'pending'
+              const badge = CAPA_BADGE[capaSt] || CAPA_BADGE.pending
+              return (
+                <tr key={n.ncr_no}>
+                  <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{n.ncr_no}</td>
+                  <td style={{ fontSize: 11 }}>{n.part_no}</td>
+                  <td>{n.item_name}</td>
+                  <td style={{ color: '#dc2626', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.defect_type}</td>
+                  <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{(n.defect_qty||0).toLocaleString()}</td>
+                  <td style={{ fontSize: 11 }}>{n.disposal || '—'}</td>
+                  <td style={{ fontSize: 11, color: '#64748b' }}>{n.notified_at?.slice(0,10) || n.created_at?.slice(0,10)}</td>
+                  <td style={{ fontSize: 11, color: n.due_date ? '#dc2626' : '#94a3b8', fontWeight: n.due_date ? 600 : 400 }}>
+                    {n.due_date || '—'}
+                  </td>
+                  <td>
+                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 700, background: badge.bg, color: badge.color }}>
+                      {badge.label}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      onClick={() => setCapaModal(n)}
+                      style={{
+                        fontSize: 11, padding: '4px 10px', borderRadius: 5, fontWeight: 600, cursor: 'pointer',
+                        border: capaSt === 'approved' ? '1px solid #d1d5db' : '1px solid #1e40af',
+                        background: capaSt === 'approved' ? '#f8fafc' : '#1e40af',
+                        color: capaSt === 'approved' ? '#94a3b8' : '#fff',
+                      }}>
+                      {capaSt === 'approved' ? '완료 확인' : capaSt === 'revision_requested' ? '재작성' : capaSt === 'submitted' ? '내용 확인' : '대책서 작성'}
                     </button>
-                  )}
-                  {n.appeal_note && (
-                    <span style={{ fontSize: 11, color: '#16a34a', marginLeft: 4 }}>✓ 접수됨</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}
 
-      {appealModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#fff', borderRadius: 10, padding: 24, width: 400, boxShadow: '0 8px 32px rgba(0,0,0,0.18)' }}>
-            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 12 }}>이의제기</div>
-            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 14, background: '#f8fafc', borderRadius: 6, padding: '8px 12px' }}>
-              <div><strong>NCR번호:</strong> {appealModal.ncr_no}</div>
-              <div><strong>불합격 사유:</strong> {appealModal.reason}</div>
-            </div>
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>이의제기 내용</label>
-              <textarea className="form-control" rows={4} value={appealNote}
-                onChange={e => setAppealNote(e.target.value)}
-                placeholder="이의제기 사유 및 근거를 입력하세요" style={{ resize: 'vertical' }} />
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-outline" onClick={() => setAppealModal(null)} style={{ flex: 1 }}>취소</button>
-              <button disabled={submitting} onClick={submitAppeal}
-                style={{ flex: 2, background: '#d97706', color: '#fff', border: 'none', borderRadius: 6, padding: '8px', fontWeight: 700, cursor: 'pointer', opacity: submitting ? 0.6 : 1 }}>
-                {submitting ? '처리 중...' : '이의제기 접수'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {capaModal && (
+        <CapaModal ncr={capaModal} onClose={() => setCapaModal(null)} onDone={() => { setCapaModal(null); load() }} />
       )}
     </div>
   )

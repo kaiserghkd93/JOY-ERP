@@ -617,10 +617,82 @@ def my_ncr(user: User = Depends(get_current_user), db: Session = Depends(get_db)
             "status": n.status,
             "notified_at": str(n.notified_at)[:16] if n.notified_at else None,
             "created_at": str(n.created_at)[:10],
+            "due_date": str(n.due_date) if getattr(n, 'due_date', None) else None,
+            "capa_status": getattr(n, 'capa_status', 'pending') or 'pending',
+            "capa_submitted_at": str(n.capa_submitted_at)[:16] if getattr(n, 'capa_submitted_at', None) else None,
+            "capa_review_note": getattr(n, 'capa_review_note', None),
+            "d1_team": n.d1_team, "d2_desc": n.d2_desc,
+            "d3_containment": n.d3_containment, "d4_root_cause": n.d4_root_cause,
+            "d5_corrective": n.d5_corrective, "d6_implemented": n.d6_implemented,
+            "d7_preventive": n.d7_preventive,
             "appeal_count": len(n.appeals),
-            "latest_appeal_status": n.appeals[-1].status if n.appeals else None,
         })
     return result
+
+
+@router.get("/ncr/{ncr_no}")
+def get_portal_ncr(ncr_no: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """포털 NCR 단건 상세"""
+    partner_id = _supplier_partner(user)
+    ncr = db.get(NonConformance, ncr_no)
+    if not ncr or ncr.partner_id != partner_id:
+        raise HTTPException(404)
+    item = db.get(Item, ncr.part_no)
+    return {
+        "ncr_no": ncr.ncr_no, "part_no": ncr.part_no,
+        "item_name": item.name if item else ncr.part_no,
+        "defect_type": ncr.defect_type, "defect_qty": ncr.defect_qty,
+        "disposal": ncr.disposal, "status": ncr.status,
+        "notified_at": str(ncr.notified_at)[:16] if ncr.notified_at else None,
+        "due_date": str(ncr.due_date) if getattr(ncr, 'due_date', None) else None,
+        "capa_status": getattr(ncr, 'capa_status', 'pending') or 'pending',
+        "capa_review_note": getattr(ncr, 'capa_review_note', None),
+        "d1_team": ncr.d1_team or '', "d2_desc": ncr.d2_desc or '',
+        "d3_containment": ncr.d3_containment or '', "d4_root_cause": ncr.d4_root_cause or '',
+        "d5_corrective": ncr.d5_corrective or '', "d6_implemented": ncr.d6_implemented or '',
+        "d7_preventive": ncr.d7_preventive or '',
+    }
+
+
+class PortalCapaBody(BaseModel):
+    d1_team: str | None = None
+    d2_desc: str | None = None
+    d3_containment: str | None = None
+    d4_root_cause: str | None = None
+    d5_corrective: str | None = None
+    d6_implemented: str | None = None
+    d7_preventive: str | None = None
+
+
+@router.put("/ncr/{ncr_no}/capa")
+def submit_capa(ncr_no: str, body: PortalCapaBody,
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """협력사 → 재발방지대책서(D1~D7) 제출"""
+    from datetime import datetime as _dt
+    from sqlalchemy import text as _t
+    partner_id = _supplier_partner(user)
+    ncr = db.get(NonConformance, ncr_no)
+    if not ncr:
+        raise HTTPException(404, "부적합통보를 찾을 수 없습니다")
+    if ncr.partner_id != partner_id:
+        raise HTTPException(403, "본인 업체의 부적합통보에만 작성 가능합니다")
+    capa_status = getattr(ncr, 'capa_status', 'pending') or 'pending'
+    if capa_status == 'approved':
+        raise HTTPException(400, "이미 승인된 대책서는 수정할 수 없습니다")
+    db.execute(_t(
+        "UPDATE non_conformance SET "
+        "d1_team=:d1, d2_desc=:d2, d3_containment=:d3, d4_root_cause=:d4, "
+        "d5_corrective=:d5, d6_implemented=:d6, d7_preventive=:d7, "
+        "capa_status='submitted', capa_submitted_at=:now "
+        "WHERE ncr_no=:no"
+    ), {
+        "d1": body.d1_team, "d2": body.d2_desc, "d3": body.d3_containment,
+        "d4": body.d4_root_cause, "d5": body.d5_corrective,
+        "d6": body.d6_implemented, "d7": body.d7_preventive,
+        "now": _dt.now(), "no": ncr_no,
+    })
+    db.commit()
+    return {"ok": True, "capa_status": "submitted"}
 
 
 class PortalAppealBody(BaseModel):

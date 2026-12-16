@@ -632,6 +632,50 @@ def create_appeal(ncr_no: str, body: AppealBody, db: Session = Depends(get_db), 
     return appeal
 
 
+class CapaReviewBody(BaseModel):
+    review_note: str | None = None
+    d8_verification: str | None = None
+
+
+@router.post("/ncr/{ncr_no}/approve-capa")
+def approve_capa(ncr_no: str, body: CapaReviewBody, db: Session = Depends(get_db), user: User = Depends(_require_manager)):
+    """품질책임자 → CAPA 승인 + D8 효과검증 작성"""
+    from sqlalchemy import text as _t
+    ncr = db.get(NonConformance, ncr_no)
+    if not ncr:
+        raise HTTPException(404)
+    if getattr(ncr, 'capa_status', 'pending') != 'submitted':
+        raise HTTPException(400, "제출된 대책서가 없습니다")
+    db.execute(_t(
+        "UPDATE non_conformance SET "
+        "capa_status='approved', capa_approved_at=:now, "
+        "capa_reviewer_id=:uid, capa_review_note=:note, "
+        "d8_verification=:d8, status='완료', closed_at=:now "
+        "WHERE ncr_no=:no"
+    ), {"now": datetime.now(), "uid": user.username, "note": body.review_note,
+        "d8": body.d8_verification, "no": ncr_no})
+    db.commit()
+    return {"ok": True, "capa_status": "approved"}
+
+
+@router.post("/ncr/{ncr_no}/reject-capa")
+def reject_capa(ncr_no: str, body: CapaReviewBody, db: Session = Depends(get_db), user: User = Depends(_require_manager)):
+    """품질책임자 → CAPA 재작성 요청"""
+    from sqlalchemy import text as _t
+    ncr = db.get(NonConformance, ncr_no)
+    if not ncr:
+        raise HTTPException(404)
+    if getattr(ncr, 'capa_status', 'pending') != 'submitted':
+        raise HTTPException(400, "제출된 대책서가 없습니다")
+    db.execute(_t(
+        "UPDATE non_conformance SET "
+        "capa_status='revision_requested', capa_reviewer_id=:uid, capa_review_note=:note "
+        "WHERE ncr_no=:no"
+    ), {"uid": user.username, "note": body.review_note, "no": ncr_no})
+    db.commit()
+    return {"ok": True, "capa_status": "revision_requested"}
+
+
 @router.patch("/ncr/{ncr_no}/appeal/{appeal_id}", response_model=AppealOut)
 def review_appeal(ncr_no: str, appeal_id: int, body: ReviewBody, db: Session = Depends(get_db), user: User = Depends(_require_manager)):
     """품질책임자가 이의신청 검토"""
