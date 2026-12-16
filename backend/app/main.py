@@ -299,6 +299,7 @@ with engine.connect() as _conn:
         "ALTER TABLE daily_actual ADD COLUMN IF NOT EXISTS labor_cost_won NUMERIC(15,2) DEFAULT 0",
         # ── 이번 세션에서 추가된 컬럼 ──────────────────────────────────────
         "ALTER TABLE inspection ADD COLUMN IF NOT EXISTS insp_items TEXT",
+        "ALTER TABLE non_conformance ADD COLUMN IF NOT EXISTS inspection_id INTEGER",
         "ALTER TABLE oqc_inspection ADD COLUMN IF NOT EXISTS measurements TEXT",
         # 세금계산서 볼타 연동
         "ALTER TABLE invoice ADD COLUMN IF NOT EXISTS taxbill_issuance_key VARCHAR(100)",

@@ -112,7 +112,7 @@ def post_inspection(body: InspectionCreate, db: Session = Depends(get_db), user:
     if receipt:
         if not getattr(receipt, 'delivered_qty', 0):
             receipt.delivered_qty = insp.inspect_qty
-        if insp.fail_qty > 0 and insp.disposal and insp.disposal.value == "반품":
+        if insp.fail_qty > 0 and insp.disposal and insp.disposal == "반품":
             receipt.return_qty = insp.fail_qty
             receipt.return_reason = insp.defect_note or "수입검사 불합격 반품"
 
@@ -121,7 +121,7 @@ def post_inspection(body: InspectionCreate, db: Session = Depends(get_db), user:
     if (
         insp.fail_qty > 0
         and insp.disposal
-        and insp.disposal.value in NCR_AUTO_DISPOSALS
+        and insp.disposal in NCR_AUTO_DISPOSALS
     ):
         existing_ncr = db.query(NonConformance).filter(
             NonConformance.inspection_id == insp.id
@@ -141,7 +141,7 @@ def post_inspection(body: InspectionCreate, db: Session = Depends(get_db), user:
                     occur_type=NcrOccurType.receipt,
                     defect_type=insp.defect_note or "수입검사 불합격",
                     defect_qty=insp.fail_qty,
-                    disposal=_disposal_map.get(insp.disposal.value, _NcrDisposal.pending),
+                    disposal=_disposal_map.get(insp.disposal, _NcrDisposal.pending),
                     notified_at=datetime.now(),
                 )
                 db.add(auto_ncr)
